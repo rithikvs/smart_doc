@@ -112,7 +112,8 @@ export default function PDFViewer({
         let effectiveScale = zoom / 100;
 
         if (fitWidth && containerWidth > 60) {
-          const available = containerWidth - 40;
+          const paddingX = containerWidth < 520 ? 22 : 40;
+          const available = containerWidth - paddingX;
           effectiveScale = available / baseViewport.width;
           const computedPct = Math.round(effectiveScale * 100);
           if (Math.abs(computedPct - zoom) > 2) {

@@ -53,18 +53,19 @@ export function Header({
 
       <div className="header-right">
         <Tooltip content="Command palette (Ctrl+K)">
-          <button type="button" className="btn btn-secondary" style={{ padding: '6px 10px' }} onClick={onOpenCommandPalette} aria-label="Open command palette">
-            <Search size={13} />
-            <span className="kbd-hint">Ctrl K</span>
+          <button type="button" className="btn btn-secondary header-cmd-btn" onClick={onOpenCommandPalette} aria-label="Open command palette">
+            <Search size={14} />
+            <span className="kbd-hint header-kbd-hint">Ctrl K</span>
           </button>
         </Tooltip>
 
         <ThemeToggle theme={theme} onToggle={onToggleTheme} compact />
 
         <Tooltip content={viewerOpen ? 'Close document viewer' : 'Open document viewer'}>
-          <button type="button" className={`btn btn-secondary ${viewerOpen ? 'active' : ''}`} onClick={onToggleViewer} aria-label={viewerOpen ? 'Close document viewer' : 'Open document viewer'}>
+          <button type="button" className={`btn btn-secondary header-viewer-btn ${viewerOpen ? 'active' : ''}`} onClick={onToggleViewer} aria-label={viewerOpen ? 'Close document viewer' : 'Toggle document viewer'}>
             {viewerOpen ? <PanelRightClose size={15} /> : <PanelRight size={15} />}
-            <span>{viewerOpen ? 'Hide Viewer' : 'View Document'}</span>
+            <span className="header-viewer-label-desktop">{viewerOpen ? 'Hide Viewer' : 'View Document'}</span>
+            <span className="header-viewer-label-mobile">{viewerOpen ? 'Chat' : 'Document'}</span>
           </button>
         </Tooltip>
       </div>

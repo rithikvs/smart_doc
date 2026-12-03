@@ -32,7 +32,7 @@ export function ChatMessage({
       className={`chat-message-row ${isUser ? 'user' : 'assistant'}`}
     >
       {!isUser && (
-        <div style={{ paddingTop: 2 }}>
+        <div className="assistant-desktop-orb" style={{ paddingTop: 2 }}>
           <AIOrb state="idle" size="sm" />
         </div>
       )}
@@ -49,6 +49,11 @@ export function ChatMessage({
           </>
         ) : (
           <>
+            <div className="assistant-mobile-header">
+              <AIOrb state="idle" size="sm" />
+              <span>SmartDoc AI</span>
+            </div>
+
             <div className="assistant-body">
               <MarkdownRenderer
                 content={message.content}

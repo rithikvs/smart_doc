@@ -21,6 +21,19 @@ export function MessageList({
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, loading]);
 
+  // Keep latest message visible above mobile keyboard when viewport resizes
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const handleViewportResize = () => {
+      if (document.activeElement?.tagName === 'TEXTAREA') {
+        endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+      }
+    };
+    vv.addEventListener('resize', handleViewportResize);
+    return () => vv.removeEventListener('resize', handleViewportResize);
+  }, []);
+
   return (
     <div className="chat-scroll-area">
       <div className="chat-container">

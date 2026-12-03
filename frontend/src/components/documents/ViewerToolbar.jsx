@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  ArrowLeft,
   FileText,
   ChevronLeft,
   ChevronRight,
@@ -53,19 +54,57 @@ export function ViewerToolbar({
 
   return (
     <div className="viewer-toolbar">
-      <div className="viewer-file-title">
-        <FileText size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
-        <span className="viewer-filename" title={filename}>
-          {filename || 'Document Preview'}
-        </span>
+      {/* Top / Primary Bar: Mobile Back-to-Chat + Filename + Quick Actions */}
+      <div className="viewer-toolbar-top">
+        <button
+          type="button"
+          className="btn btn-secondary viewer-back-btn"
+          onClick={onClose}
+          aria-label="Back to Chat"
+        >
+          <ArrowLeft size={15} />
+          <span>Back to Chat</span>
+        </button>
+
+        <div className="viewer-file-title">
+          <FileText size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+          <span className="viewer-filename" title={filename}>
+            {filename || 'Document Preview'}
+          </span>
+        </div>
+
+        <div className="viewer-mobile-quick-actions">
+          {fileUrl && (
+            <a
+              href={fileUrl}
+              download={filename}
+              className="icon-btn"
+              aria-label="Download document"
+            >
+              <Download size={15} />
+            </a>
+          )}
+          {fileUrl && isPdf && (
+            <a
+              href={`${fileUrl}#page=${currentPage}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="icon-btn"
+              aria-label="Open PDF in new tab"
+            >
+              <ExternalLink size={15} />
+            </a>
+          )}
+        </div>
       </div>
 
+      {/* Controls Bar: Page Navigation, Zoom & Desktop Close */}
       <div className="viewer-controls">
         {isPdf && (
           <>
             <Tooltip content="Previous page">
-              <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onPrevPage} disabled={currentPage <= 1} aria-label="Previous page">
-                <ChevronLeft size={14} />
+              <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onPrevPage} disabled={currentPage <= 1} aria-label="Previous page">
+                <ChevronLeft size={15} />
               </button>
             </Tooltip>
 
@@ -89,37 +128,37 @@ export function ViewerToolbar({
             </div>
 
             <Tooltip content="Next page">
-              <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onNextPage} disabled={totalPages ? currentPage >= totalPages : false} aria-label="Next page">
-                <ChevronRight size={14} />
+              <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onNextPage} disabled={totalPages ? currentPage >= totalPages : false} aria-label="Next page">
+                <ChevronRight size={15} />
               </button>
             </Tooltip>
 
-            <div style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 2px' }} />
+            <div className="viewer-ctrl-divider" />
 
             <Tooltip content="Zoom out">
-              <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onZoomOut} disabled={zoom <= 50} aria-label="Zoom out">
-                <ZoomOut size={14} />
+              <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onZoomOut} disabled={zoom <= 50} aria-label="Zoom out">
+                <ZoomOut size={15} />
               </button>
             </Tooltip>
 
-            <span style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', minWidth: 38, textAlign: 'center' }}>
+            <span className="viewer-zoom-readout">
               {Math.round(zoom)}%
             </span>
 
             <Tooltip content="Zoom in">
-              <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onZoomIn} disabled={zoom >= 240} aria-label="Zoom in">
-                <ZoomIn size={14} />
+              <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onZoomIn} disabled={zoom >= 240} aria-label="Zoom in">
+                <ZoomIn size={15} />
               </button>
             </Tooltip>
 
             <Tooltip content="Fit width">
-              <button type="button" className={`icon-btn ${fitWidth ? 'active' : ''}`} style={{ width: 28, height: 28 }} onClick={onFitWidth} aria-label="Fit to width">
-                <MoveHorizontal size={14} />
+              <button type="button" className={`icon-btn viewer-ctrl-btn ${fitWidth ? 'active' : ''}`} onClick={onFitWidth} aria-label="Fit to width">
+                <MoveHorizontal size={15} />
               </button>
             </Tooltip>
 
             <Tooltip content="Reset zoom (100%)">
-              <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onResetZoom} aria-label="Reset zoom">
+              <button type="button" className="icon-btn viewer-ctrl-btn viewer-desktop-only" onClick={onResetZoom} aria-label="Reset zoom">
                 <RotateCcw size={13} />
               </button>
             </Tooltip>
@@ -129,14 +168,14 @@ export function ViewerToolbar({
         {fileUrl && (
           <>
             <Tooltip content="Download document">
-              <a href={fileUrl} download={filename} className="icon-btn" style={{ width: 28, height: 28 }} aria-label="Download document">
+              <a href={fileUrl} download={filename} className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Download document">
                 <Download size={14} />
               </a>
             </Tooltip>
 
             {isPdf && (
               <Tooltip content="Open in new tab">
-                <a href={`${fileUrl}#page=${currentPage}`} target="_blank" rel="noopener noreferrer" className="icon-btn" style={{ width: 28, height: 28 }} aria-label="Open PDF in new tab">
+                <a href={`${fileUrl}#page=${currentPage}`} target="_blank" rel="noopener noreferrer" className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Open PDF in new tab">
                   <ExternalLink size={14} />
                 </a>
               </Tooltip>
@@ -145,13 +184,13 @@ export function ViewerToolbar({
         )}
 
         <Tooltip content={isFullscreen ? 'Exit fullscreen' : 'Fullscreen viewer'}>
-          <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onToggleFullscreen} aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen viewer'}>
+          <button type="button" className="icon-btn viewer-ctrl-btn viewer-desktop-only" onClick={onToggleFullscreen} aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen viewer'}>
             {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
         </Tooltip>
 
         <Tooltip content="Close viewer">
-          <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} onClick={onClose} aria-label="Close document viewer">
+          <button type="button" className="icon-btn viewer-ctrl-btn viewer-desktop-only" onClick={onClose} aria-label="Close document viewer">
             <X size={15} />
           </button>
         </Tooltip>
