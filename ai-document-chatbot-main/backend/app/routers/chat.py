@@ -11,8 +11,8 @@ conversations = {}
 
 
 @router.post("/", response_model=ChatResponse)
-async def chat(request: ChatRequest):
-    """Handle chat messages with RAG"""
+def chat(request: ChatRequest):
+    """Handle chat messages with RAG (runs in threadpool so event loop stays responsive)"""
     try:
         # Get or create conversation ID
         conversation_id = request.conversation_id or str(uuid.uuid4())

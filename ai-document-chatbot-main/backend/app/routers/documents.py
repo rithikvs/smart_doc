@@ -73,19 +73,45 @@ async def get_document_file(filename: str):
 
 @router.get("/list")
 async def list_documents():
-    """List all processed documents in uploads"""
+    """List all processed documents in uploads with persisted ChromaDB metadata"""
     try:
         uploads_dir = Path("uploads")
         docs = []
+
+        # Build filename -> latest metadata map from ChromaDB so document_id persists across refreshes/restarts
+        meta_by_filename = {}
+        try:
+            processor = get_document_processor()
+            collection_data = processor.collection.get(include=["metadatas"])
+            for meta in (collection_data.get("metadatas") or []):
+                if not meta:
+                    continue
+                fname = meta.get("filename")
+                doc_id = meta.get("document_id")
+                if not fname or not doc_id:
+                    continue
+                existing = meta_by_filename.get(fname)
+                if not existing or (meta.get("upload_date", "") > existing.get("upload_date", "")):
+                    meta_by_filename[fname] = {
+                        "document_id": doc_id,
+                        "total_pages": meta.get("total_pages"),
+                        "upload_date": meta.get("upload_date", ""),
+                    }
+        except Exception as e:
+            print(f"ChromaDB metadata lookup warning: {e}")
+
         if uploads_dir.exists():
             for f in sorted(uploads_dir.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
                 if f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS:
                     stat = f.stat()
+                    indexed = meta_by_filename.get(f.name, {})
                     docs.append({
+                        "document_id": indexed.get("document_id"),
                         "filename": f.name,
                         "size": stat.st_size,
+                        "total_pages": indexed.get("total_pages"),
                         "upload_date": datetime.fromtimestamp(stat.st_mtime).strftime("%b %d, %Y"),
-                        "status": "Ready"
+                        "status": "Ready" if indexed.get("document_id") else "Unindexed"
                     })
         return {"documents": docs}
     except Exception as e:

@@ -77,10 +77,17 @@ Answer:"""
 
         # 1. Gemini
         if self.gemini_model:
-            candidate_models = [self.model_name, "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
+            candidate_models = [
+                self.model_name,
+                "gemini-3.5-flash-lite",
+                "gemini-flash-lite-latest",
+                "gemini-3.1-flash-lite",
+                "gemini-3.8-flash",
+                "gemma-4-26b-a4b-it",
+            ]
             models_to_try = []
             for m in candidate_models:
-                if m not in models_to_try:
+                if m and m not in models_to_try:
                     models_to_try.append(m)
 
             full_prompt = f"{system_instruction}\n\n{user_prompt}"
@@ -91,7 +98,8 @@ Answer:"""
                         full_prompt,
                         generation_config=genai.types.GenerationConfig(
                             temperature=0.7,
-                        )
+                        ),
+                        request_options={"timeout": 20},
                     )
                     if response and response.text:
                         return response.text
