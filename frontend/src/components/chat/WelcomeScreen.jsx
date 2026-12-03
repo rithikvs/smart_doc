@@ -1,0 +1,83 @@
+import React from 'react';
+import { motion } from 'framer-motion';
+import { FileText, Lightbulb, Sparkles, FileSearch, ArrowUpRight } from 'lucide-react';
+import { AIOrb } from './AIOrb';
+
+const SUGGESTIONS = [
+  {
+    id: 'summarize',
+    title: 'Summarize a document',
+    description: 'Get a structured overview of key sections and conclusions.',
+    prompt: 'Provide a concise executive summary of the key points in this document with page citations.',
+    icon: FileText,
+  },
+  {
+    id: 'explain',
+    title: 'Explain complex information',
+    description: 'Break down dense technical concepts into clear language.',
+    prompt: 'Explain the core technical concepts in this document in simple, clear terms with page citations.',
+    icon: Lightbulb,
+  },
+  {
+    id: 'insights',
+    title: 'Find key insights',
+    description: 'Surface action items, figures, and critical takeaways.',
+    prompt: 'List the top 5 most important insights and takeaways from this document with page citations.',
+    icon: Sparkles,
+  },
+  {
+    id: 'page',
+    title: 'Ask about a specific page',
+    description: 'Inspect and query details directly from page 1 or beyond.',
+    prompt: 'What is covered on page 1 of this document?',
+    icon: FileSearch,
+  },
+];
+
+export function WelcomeScreen({ orbState = 'idle', activeDocument, onSelectSuggestion }) {
+  return (
+    <div className="chat-scroll-area" style={{ display: 'flex' }}>
+      <motion.div
+        className="welcome-view"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <AIOrb state={orbState} size="lg" />
+
+        <h1 className="welcome-title">Your documents. Now intelligent.</h1>
+        <p className="welcome-subtitle">
+          Upload, explore and understand your documents with AI-powered conversations.
+        </p>
+
+        <div className="suggestion-grid">
+          {SUGGESTIONS.map((item, idx) => {
+            const Icon = item.icon;
+            return (
+              <motion.button
+                key={item.id}
+                type="button"
+                className="suggestion-card"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.08 + idx * 0.05, duration: 0.3 }}
+                onClick={() => onSelectSuggestion?.(item.prompt)}
+              >
+                <div className="suggestion-card-top">
+                  <span className="suggestion-card-icon">
+                    <Icon size={15} />
+                  </span>
+                  <ArrowUpRight size={15} className="suggestion-card-arrow" />
+                </div>
+                <div className="suggestion-card-title">{item.title}</div>
+                <div className="suggestion-card-desc">
+                  {activeDocument ? item.description : item.description}
+                </div>
+              </motion.button>
+            );
+          })}
+        </div>
+      </motion.div>
+    </div>
+  );
+}
