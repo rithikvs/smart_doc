@@ -1,9 +1,20 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Menu, FileCheck, FileText, AlertTriangle, Search, PanelRight, PanelRightClose } from 'lucide-react';
+import {
+  Menu,
+  Plus,
+  FileCheck,
+  FileText,
+  Image as ImageIcon,
+  AlertTriangle,
+  Search,
+  PanelRight,
+  PanelRightClose,
+} from 'lucide-react';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { Tooltip } from '../ui/Tooltip';
 import { ProfileMenu } from '../auth/ProfileMenu';
+import { isImageFilename } from '../../utils/formatters';
 
 export function Header({
   activeDocument,
@@ -14,10 +25,12 @@ export function Header({
   onToggleTheme,
   onOpenCommandPalette,
   onOpenMobileMenu,
+  onNewChat,
   onOpenSettings,
   onLogout,
 }) {
   const isUnindexed = Boolean(activeDocument && !activeDocument.document_id);
+  const isImage = isImageFilename(activeDocument?.filename || '');
 
   return (
     <motion.header
@@ -30,6 +43,18 @@ export function Header({
         <button type="button" className="icon-btn header-mobile-menu" onClick={onOpenMobileMenu} aria-label="Open navigation menu">
           <Menu size={18} />
         </button>
+
+        {onNewChat && (
+          <button
+            type="button"
+            className="icon-btn header-mobile-new-chat"
+            onClick={onNewChat}
+            aria-label="New chat"
+            title="New chat"
+          >
+            <Plus size={17} />
+          </button>
+        )}
 
         <div
           className={`doc-scope-pill ${isUnindexed ? 'unindexed' : ''}`}
@@ -44,6 +69,8 @@ export function Header({
           {activeDocument ? (
             isUnindexed ? (
               <AlertTriangle size={14} style={{ color: 'var(--warning)', flexShrink: 0 }} />
+            ) : isImage ? (
+              <ImageIcon size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
             ) : (
               <FileCheck size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
             )
@@ -69,7 +96,7 @@ export function Header({
           <button type="button" className={`btn btn-secondary header-viewer-btn ${viewerOpen ? 'active' : ''}`} onClick={onToggleViewer} aria-label={viewerOpen ? 'Close document viewer' : 'Toggle document viewer'}>
             {viewerOpen ? <PanelRightClose size={15} /> : <PanelRight size={15} />}
             <span className="header-viewer-label-desktop">{viewerOpen ? 'Hide Viewer' : 'View Document'}</span>
-            <span className="header-viewer-label-mobile">{viewerOpen ? 'Chat' : 'Document'}</span>
+            <span className="header-viewer-label-mobile">{viewerOpen ? 'Chat' : 'Viewer'}</span>
           </button>
         </Tooltip>
 

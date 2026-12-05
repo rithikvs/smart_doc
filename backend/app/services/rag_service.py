@@ -1,9 +1,10 @@
 import re
-import time
+from pathlib import Path
 import google.generativeai as genai
 from typing import List, Tuple, Dict, Optional
 from app.core.config import settings
 from app.services.document_processor import get_document_processor
+from app.utils.file_utils import detect_media_type, is_image_file
 
 
 class RAGService:
@@ -31,7 +32,13 @@ class RAGService:
             self._processor = get_document_processor()
         return self._processor
 
-    def generate_response(self, query: str, context_chunks: List[str], history: List[Dict[str, str]] = []) -> str:
+    def generate_response(
+        self,
+        query: str,
+        context_chunks: List[str],
+        history: List[Dict[str, str]] = [],
+        image_part: Optional[Dict[str, object]] = None,
+    ) -> str:
         """Generate response using History + Document Context."""
         context_str = "\n\n---\n\n".join(context_chunks) if context_chunks else "No relevant document section found."
 
@@ -89,15 +96,16 @@ Answer:"""
                     models_to_try.append(m)
 
             full_prompt = f"{system_instruction}\n\n{user_prompt}"
+            payload = [full_prompt, image_part] if image_part else full_prompt
             for m_name in models_to_try:
                 try:
                     m_instance = genai.GenerativeModel(m_name)
                     response = m_instance.generate_content(
-                        full_prompt,
+                        payload,
                         generation_config=genai.types.GenerationConfig(
                             temperature=0.7,
                         ),
-                        request_options={"timeout": 20},
+                        request_options={"timeout": 25},
                     )
                     if response and response.text:
                         return response.text
@@ -132,12 +140,40 @@ Answer:"""
 
         return "Offline Mode - Search Results:\n" + "\n".join(context_chunks[:2])
 
+    def transcribe_audio(self, audio_bytes: bytes, mime_type: str = "audio/webm") -> str:
+        """Transcribe recorded voice audio cleanly using Gemini multimodal."""
+        if not audio_bytes:
+            raise ValueError("Audio payload is empty.")
+        if not self.gemini_model:
+            raise RuntimeError("Gemini API is not configured for audio transcription.")
+
+        prompt = (
+            "Transcribe this spoken voice message accurately. "
+            "Return ONLY the clean transcribed text without quotes, labels, or extra commentary."
+        )
+        audio_part = {"mime_type": mime_type, "data": audio_bytes}
+        for m_name in (self.model_name, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"):
+            if not m_name:
+                continue
+            try:
+                model = genai.GenerativeModel(m_name)
+                response = model.generate_content([prompt, audio_part], request_options={"timeout": 25})
+                if response and response.text and response.text.strip():
+                    return response.text.strip()
+            except Exception as exc:
+                print(f"Gemini audio transcription {m_name} failed: {exc}")
+                continue
+
+        raise RuntimeError("Unable to transcribe audio with Gemini right now.")
+
     def query(
         self,
         user_query: str,
         user_id: str,
         history: List[Dict[str, str]] = [],
         document_id: Optional[str] = None,
+        attachment_path: Optional[Path] = None,
+        attachment_filename: Optional[str] = None,
     ) -> Tuple[str, List[str]]:
         """User-scoped RAG Query Handler."""
         processor = self.document_processor
@@ -239,8 +275,22 @@ Answer:"""
             except Exception as e:
                 print(f"Fallback search error: {e}")
 
-        response = self.generate_response(user_query, context_chunks, history)
-        sources = ["Document"] if context_chunks else ["General Knowledge"]
+        image_part = None
+        if (
+            attachment_path
+            and attachment_filename
+            and is_image_file(attachment_filename)
+            and not attachment_filename.lower().endswith(".svg")
+            and Path(attachment_path).exists()
+        ):
+            try:
+                mime = detect_media_type(Path(attachment_path), attachment_filename)
+                image_part = {"mime_type": mime, "data": Path(attachment_path).read_bytes()}
+            except Exception as e:
+                print(f"Image attachment read warning: {e}")
+
+        response = self.generate_response(user_query, context_chunks, history, image_part=image_part)
+        sources = ["Document"] if (context_chunks or image_part) else ["General Knowledge"]
         return response, sources
 
 

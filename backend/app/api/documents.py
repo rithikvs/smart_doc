@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import shutil
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.models.db_models import Document, User
 from app.schemas.document import UploadResponse
 from app.services.document_processor import get_document_processor
 from app.utils.file_utils import (
+    detect_media_type,
     get_user_upload_dir,
     is_allowed_file,
     resolve_user_upload_path,
@@ -40,6 +42,33 @@ def _find_owned_document(db: Session, user_id: str, file_ref: str) -> Document |
     )
 
 
+_MIME_EXT_MAP = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/bmp": ".bmp",
+    "image/svg+xml": ".svg",
+    "image/tiff": ".tiff",
+    "image/heic": ".heic",
+    "image/heif": ".heif",
+    "image/avif": ".avif",
+}
+
+
+def _normalize_upload_filename(raw_name: str, content_type: str | None) -> str:
+    safe_filename = sanitize_filename(raw_name or "")
+    ctype = (content_type or "").split(";")[0].strip().lower()
+    if safe_filename and not Path(safe_filename).suffix and ctype.startswith("image/"):
+        ext = _MIME_EXT_MAP.get(ctype, ".png")
+        safe_filename = f"{safe_filename}{ext}"
+    elif not safe_filename and ctype.startswith("image/"):
+        ext = _MIME_EXT_MAP.get(ctype, ".png")
+        safe_filename = f"uploaded_image_{uuid.uuid4().hex[:8]}{ext}"
+    return safe_filename
+
+
 @router.post("/upload", response_model=UploadResponse)
 async def upload_document(
     file: UploadFile = File(...),
@@ -47,7 +76,7 @@ async def upload_document(
     db: Session = Depends(get_db),
 ):
     """Upload, index in ChromaDB, and save metadata in PostgreSQL for the authenticated user."""
-    safe_filename = sanitize_filename(file.filename or "")
+    safe_filename = _normalize_upload_filename(file.filename or "", file.content_type)
     if not safe_filename or not is_allowed_file(safe_filename):
         raise HTTPException(
             status_code=400,
@@ -145,12 +174,14 @@ async def get_document_file(
     if user_dir not in file_path.parents or not file_path.exists() or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Document file not found")
 
-    media_type = "application/pdf" if file_path.name.lower().endswith(".pdf") else "application/octet-stream"
+    media_type = detect_media_type(file_path, file_path.name)
+    ascii_name = file_path.name.encode("ascii", "ignore").decode("ascii").replace('"', "_") or "document"
+    utf8_name = quote(file_path.name, safe="")
     return FileResponse(
         path=file_path,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'inline; filename="{file_path.name}"',
+            "Content-Disposition": f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}',
             "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=300",
         },

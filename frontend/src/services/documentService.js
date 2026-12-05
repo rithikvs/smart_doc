@@ -11,7 +11,6 @@ export const documentService = {
     formData.append('file', file);
 
     const response = await api.post('/api/documents/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 180000,
       onUploadProgress,
     });

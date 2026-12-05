@@ -15,6 +15,7 @@ export function ChatWorkspace({
   onInputChange,
   onSendMessage,
   onAttachClick,
+  onNewChat,
   onClearDocumentScope,
   onCitationClick,
   onRegenerate,
@@ -43,6 +44,8 @@ export function ChatWorkspace({
         <WelcomeScreen
           orbState={orbState}
           activeDocument={activeDocument}
+          onNewChat={onNewChat}
+          onUploadClick={onAttachClick}
           onSelectSuggestion={(prompt) => {
             onInputChange(prompt);
           }}
@@ -71,6 +74,7 @@ export function ChatWorkspace({
         onClearDocumentScope={onClearDocumentScope}
         loading={loading}
         uploading={uploading}
+        onToast={onToast}
       />
     </motion.div>
   );

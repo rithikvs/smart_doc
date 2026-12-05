@@ -83,12 +83,16 @@ class Settings:
     CHROMA_DIR: Path = Path(os.getenv("CHROMA_DIR", str(BACKEND_DIR / "chroma_db")))
 
     # File constraints
-    ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx"}
+    IMAGE_EXTENSIONS = {
+        ".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp",
+        ".tiff", ".tif", ".svg", ".ico", ".heic", ".heif", ".avif",
+    }
+    ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx"} | IMAGE_EXTENSIONS
 
     # CORS Origins (comma-separated in production)
     CORS_ORIGINS_RAW: str = os.getenv(
         "CORS_ORIGINS",
-        "https://smart-doc-hl9y.vercel.app,http://localhost:3000,http://127.0.0.1:3000",
+        "https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.vercel.app,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001",
     )
 
     @property
@@ -97,6 +101,19 @@ class Settings:
         if not raw or raw == "*":
             return ["*"]
         return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+    @property
+    def cors_origin_regex(self) -> str | None:
+        if "*" in self.cors_origins:
+            return None
+        if self.IS_PRODUCTION:
+            return r"^https://smart-doc(-[a-z0-9-]+)?\.vercel\.app$"
+        return (
+            r"^("
+            r"https?://(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?"
+            r"|https://smart-doc(-[a-z0-9-]+)?\.vercel\.app"
+            r")$"
+        )
 
     @property
     def is_postgres(self) -> bool:

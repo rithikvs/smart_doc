@@ -249,7 +249,7 @@ export function AppShell({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.doc,.docx"
+        accept=".pdf,.doc,.docx,image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tiff,.tif,.svg,.ico,.heic,.heif,.avif"
         style={{ display: 'none' }}
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -326,6 +326,7 @@ export function AppShell({
           onToggleTheme={onToggleTheme}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onOpenMobileMenu={() => setMobileDrawerOpen(true)}
+          onNewChat={chat.createNewChat}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={logout}
         />
@@ -341,6 +342,7 @@ export function AppShell({
           onInputChange={setInputMessage}
           onSendMessage={handleSendMessage}
           onAttachClick={triggerFileInput}
+          onNewChat={chat.createNewChat}
           onClearDocumentScope={() => docs.setActiveDocument(null)}
           onCitationClick={handleCitationClick}
           onRegenerate={handleRegenerate}

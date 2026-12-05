@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { documentService } from '../services/documentService';
+import { IMAGE_EXTENSIONS } from '../utils/formatters';
 
-const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx'];
+const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx', ...IMAGE_EXTENSIONS];
 
 export function useDocuments({ onToast, onIndexedChatNotice }) {
   const [documents, setDocuments] = useState([]);
@@ -48,9 +49,10 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
     async (file) => {
       if (!file) return null;
 
-      const ext = '.' + file.name.split('.').pop().toLowerCase();
-      if (!ALLOWED_EXTENSIONS.includes(ext)) {
-        onToast?.('Unsupported file format. Please upload PDF, DOC, or DOCX.', 'error');
+      const ext = file.name.includes('.') ? '.' + file.name.split('.').pop().toLowerCase() : '';
+      const isAllowedMimeImage = Boolean(file.type && file.type.startsWith('image/'));
+      if (!ALLOWED_EXTENSIONS.includes(ext) && !isAllowedMimeImage) {
+        onToast?.('Unsupported format. Please upload PDF, DOC, DOCX, or an Image file.', 'error');
         return null;
       }
 
@@ -111,7 +113,9 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
           err.response?.data?.detail ||
           (err.code === 'ECONNABORTED'
             ? 'Upload timed out. Please try a smaller file.'
-            : 'Failed to upload and index document.');
+            : !err.response
+              ? 'Cannot reach Aazhi AI backend. Check API server / CORS settings.'
+              : 'Failed to upload and index document.');
         setUploadState({
           active: true,
           filename: file.name,

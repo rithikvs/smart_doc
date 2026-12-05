@@ -4,19 +4,23 @@ from pathlib import Path
 from typing import List, Tuple, Optional
 from datetime import datetime, timezone
 from app.core.config import settings
+from app.utils.file_utils import detect_media_type, is_image_file
 
 # PDF Extraction
 try:
     import fitz  # PyMuPDF
     PYMUPDF_AVAILABLE = True
 except ImportError:
+    fitz = None
     PYMUPDF_AVAILABLE = False
     print("Warning: PyMuPDF (fitz) not found. Please install pymupdf.")
-    try:
-        import PyPDF2
-        PYPDF2_AVAILABLE = True
-    except ImportError:
-        PYPDF2_AVAILABLE = False
+
+try:
+    import PyPDF2  # type: ignore[import-not-found]
+    PYPDF2_AVAILABLE = True
+except ImportError:
+    PyPDF2 = None
+    PYPDF2_AVAILABLE = False
 
 # Word Extraction
 import docx
@@ -92,23 +96,23 @@ class DocumentProcessor:
         full_text = ""
         pages_data = []
 
-        if PYMUPDF_AVAILABLE:
+        if PYMUPDF_AVAILABLE and fitz is not None:
             try:
-                doc = fitz.open(file_path)
-                for page_num, page in enumerate(doc, start=1):
-                    page_text = page.get_text("text")
-                    if page_text.strip():
-                        lines = page_text.split('\n')
-                        lines = [l for l in lines if not (l.strip().isdigit() and len(l.strip()) < 4)]
-                        cleaned_page_text = '\n'.join(lines)
+                with fitz.open(file_path) as doc:
+                    for page_num, page in enumerate(doc, start=1):
+                        page_text = page.get_text("text")
+                        if page_text.strip():
+                            lines = page_text.split('\n')
+                            lines = [l for l in lines if not (l.strip().isdigit() and len(l.strip()) < 4)]
+                            cleaned_page_text = '\n'.join(lines)
 
-                        full_text += cleaned_page_text + "\n\n"
-                        pages_data.append((page_num, cleaned_page_text))
+                            full_text += cleaned_page_text + "\n\n"
+                            pages_data.append((page_num, cleaned_page_text))
                 return full_text, pages_data
             except Exception as e:
                 print(f"PyMuPDF error: {e}. Falling back to PyPDF2 if available.")
 
-        if PYPDF2_AVAILABLE:
+        if PYPDF2_AVAILABLE and PyPDF2 is not None:
             with open(file_path, 'rb') as file:
                 reader = PyPDF2.PdfReader(file)
                 for i, page in enumerate(reader.pages):
@@ -122,6 +126,52 @@ class DocumentProcessor:
     def extract_text_from_docx(self, file_path: Path) -> str:
         doc = docx.Document(file_path)
         return "\n".join([p.text for p in doc.paragraphs])
+
+    def extract_text_from_image(self, file_path: Path, filename: str) -> str:
+        """Extract visible text (OCR) and detailed visual description from an uploaded image."""
+        media_type = detect_media_type(file_path, filename)
+        img_bytes = file_path.read_bytes()
+        if not img_bytes:
+            raise ValueError("Empty image file")
+
+        if filename.lower().endswith(".svg"):
+            try:
+                raw_svg = img_bytes.decode("utf-8", errors="ignore")
+                visible_text = " ".join(re.findall(r">([^<]+)<", raw_svg))
+                summary = re.sub(r"\s+", " ", visible_text).strip()
+                if summary:
+                    return f"[SVG Image: {filename}]\nVisible text/labels: {summary}"
+                return f"[SVG Image: {filename} ({len(img_bytes)} bytes) — vector diagram/graphic uploaded for visual preview]"
+            except Exception:
+                return f"[SVG Image: {filename} ({len(img_bytes)} bytes)]"
+
+        if settings.GOOGLE_API_KEY:
+            try:
+                import google.generativeai as genai
+                genai.configure(api_key=settings.GOOGLE_API_KEY)
+                prompt = (
+                    "Analyze this uploaded image carefully for document Q&A. "
+                    "1) Transcribe ALL visible text, numbers, labels, code, and table rows verbatim. "
+                    "2) Describe the visual layout, charts, diagrams, objects, colors, and context clearly."
+                )
+                image_part = {"mime_type": media_type, "data": img_bytes}
+                for m_name in (settings.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"):
+                    if not m_name:
+                        continue
+                    try:
+                        model = genai.GenerativeModel(m_name)
+                        res = model.generate_content([prompt, image_part], request_options={"timeout": 25})
+                        if res and res.text and res.text.strip():
+                            return f"[Image: {filename} | {media_type}]\n{res.text.strip()}"
+                    except Exception:
+                        continue
+            except Exception as exc:
+                print(f"Image vision extraction warning: {exc}")
+
+        return (
+            f"[Image: {filename} | Format: {media_type} | Size: {len(img_bytes)} bytes]\n"
+            "Uploaded image stored and ready for inline visual viewing and Gemini Vision Q&A."
+        )
 
     def recursive_chunk_text(self, text: str, chunk_size: int = 1000, overlap: int = 200) -> List[str]:
         """Smart recursive splitting."""
@@ -190,6 +240,9 @@ class DocumentProcessor:
             text, pages_data = self.extract_text_from_pdf(file_path)
         elif lower_name.endswith(('.doc', '.docx')):
             text = self.extract_text_from_docx(file_path)
+            pages_data = [(1, text)]
+        elif is_image_file(lower_name):
+            text = self.extract_text_from_image(file_path, filename)
             pages_data = [(1, text)]
 
         if not text.strip():

@@ -3,7 +3,7 @@ import { FileText, Download, AlertCircle } from 'lucide-react';
 import { ViewerToolbar } from './ViewerToolbar';
 import { Skeleton } from '../ui/Skeleton';
 import { documentService } from '../../services/documentService';
-import { formatFileSize, isPdfFilename, isWordFilename } from '../../utils/formatters';
+import { formatFileSize, isImageFilename, isPdfFilename, isWordFilename } from '../../utils/formatters';
 
 const LazyPDFViewer = React.lazy(() => import('./PDFViewer'));
 
@@ -87,6 +87,7 @@ export function DocumentViewer({
   const filename = document?.filename || '';
   const isPdf = isPdfFilename(filename);
   const isWord = isWordFilename(filename);
+  const isImage = isImageFilename(filename);
   const fileUrl = fetchedBlobUrl;
 
   const handleTotalChange = (num) => {
@@ -99,6 +100,7 @@ export function DocumentViewer({
       <ViewerToolbar
         filename={filename}
         isPdf={isPdf}
+        isImage={isImage}
         currentPage={currentPage}
         totalPages={resolvedTotal}
         zoom={zoom}
@@ -158,6 +160,21 @@ export function DocumentViewer({
             onMeasuredFitZoom={onMeasuredFitZoom}
           />
         </Suspense>
+      ) : isImage ? (
+        <div className="viewer-canvas-scroll" style={{ justifyContent: 'center' }}>
+          <div className="image-viewer-frame">
+            <img
+              src={fileUrl}
+              alt={filename}
+              className="image-viewer-img"
+              style={
+                fitWidth
+                  ? { maxWidth: '100%', maxHeight: '78dvh', width: 'auto', height: 'auto' }
+                  : { width: `${zoom}%`, maxWidth: 'none', height: 'auto' }
+              }
+            />
+          </div>
+        </div>
       ) : isWord ? (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center' }}>
           <div style={{ width: 56, height: 56, borderRadius: 14, background: 'var(--accent-subtle)', border: '1px solid var(--accent-border)', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>

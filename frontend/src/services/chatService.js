@@ -88,4 +88,14 @@ export const chatService = {
     );
     return response.data;
   },
+
+  async transcribeVoice(audioBlob, filename = 'voice_message.webm') {
+    const formData = new FormData();
+    formData.append('audio', audioBlob, filename);
+    const response = await api.post('/api/chat/transcribe', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 45000,
+    });
+    return response.data?.transcript || '';
+  },
 };

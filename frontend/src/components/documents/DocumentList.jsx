@@ -1,7 +1,8 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FileText, Trash2 } from 'lucide-react';
+import { FileText, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { Tooltip } from '../ui/Tooltip';
+import { isImageFilename } from '../../utils/formatters';
 
 export function DocumentList({
   documents,
@@ -84,7 +85,11 @@ export function DocumentList({
                   {isActive && <div className="nav-item-active-bar" />}
 
                   <div className="nav-item-content" style={collapsed ? { justifyContent: 'center' } : undefined}>
-                    <FileText size={14} className="nav-item-icon" />
+                    {isImageFilename(doc.filename) ? (
+                      <ImageIcon size={14} className="nav-item-icon" />
+                    ) : (
+                      <FileText size={14} className="nav-item-icon" />
+                    )}
                     {!collapsed && (
                       <div className="nav-item-meta">
                         <span className="nav-item-title">{doc.filename}</span>

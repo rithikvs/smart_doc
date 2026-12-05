@@ -1,7 +1,25 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Paperclip, Send, X, FileText, AlertTriangle, Loader2 } from 'lucide-react';
+import {
+  Paperclip,
+  Send,
+  X,
+  FileText,
+  Image as ImageIcon,
+  AlertTriangle,
+  Loader2,
+  Mic,
+  Square,
+} from 'lucide-react';
 import { Tooltip } from '../ui/Tooltip';
+import { useVoiceInput } from '../../hooks/useVoiceInput';
+import { isImageFilename } from '../../utils/formatters';
+
+function formatSecs(sec) {
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+}
 
 export function ChatComposer({
   value,
@@ -12,25 +30,65 @@ export function ChatComposer({
   onClearDocumentScope,
   loading,
   uploading,
+  onToast,
 }) {
   const textareaRef = useRef(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  const handleTranscript = useCallback(
+    (spokenText) => {
+      if (!spokenText) return;
+      const current = valueRef.current || '';
+      const next = current.trim() ? `${current.trimEnd()} ${spokenText}` : spokenText;
+      onChange(next);
+    },
+    [onChange]
+  );
+
+  const handleVoiceError = useCallback(
+    (msg) => {
+      onToast?.(msg, 'warning');
+    },
+    [onToast]
+  );
+
+  const {
+    listening,
+    transcribing,
+    interimText,
+    elapsedSeconds,
+    voiceSupported,
+    toggleVoice,
+    stopVoice,
+  } = useVoiceInput({
+    onTranscript: handleTranscript,
+    onError: handleVoiceError,
+  });
 
   useEffect(() => {
     if (!textareaRef.current) return;
     textareaRef.current.style.height = 'auto';
     textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`;
-  }, [value]);
+  }, [value, interimText]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (!loading && value.trim()) {
+        if (listening) stopVoice();
         onSend?.();
       }
     }
   };
 
+  const handleSendClick = () => {
+    if (listening) stopVoice();
+    onSend?.();
+  };
+
   const isUnindexed = Boolean(activeDocument && !activeDocument.document_id);
+  const isImage = isImageFilename(activeDocument?.filename || '');
 
   return (
     <motion.div
@@ -40,6 +98,40 @@ export function ChatComposer({
       transition={{ delay: 0.28, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
     >
       <div className="composer-shell">
+        <AnimatePresence>
+          {(listening || transcribing) && (
+            <motion.div
+              className="voice-recording-banner"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16 }}
+            >
+              <div className="voice-recording-left">
+                {transcribing ? (
+                  <Loader2 size={13} className="spin" style={{ color: 'var(--accent-primary)' }} />
+                ) : (
+                  <span className="voice-pulse-dot" aria-hidden="true" />
+                )}
+                <span>
+                  {transcribing
+                    ? 'Transcribing voice message...'
+                    : `Listening · ${formatSecs(elapsedSeconds)}${interimText ? ` — "${interimText}"` : ''}`}
+                </span>
+              </div>
+              {listening && (
+                <button
+                  type="button"
+                  className="voice-stop-link"
+                  onClick={stopVoice}
+                >
+                  Stop
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <AnimatePresence>
           {activeDocument && (
             <motion.div
@@ -57,7 +149,13 @@ export function ChatComposer({
                     : `Scoped to ${activeDocument.filename}`
                 }
               >
-                {isUnindexed ? <AlertTriangle size={12} /> : <FileText size={12} />}
+                {isUnindexed ? (
+                  <AlertTriangle size={12} />
+                ) : isImage ? (
+                  <ImageIcon size={12} />
+                ) : (
+                  <FileText size={12} />
+                )}
                 <span className="composer-doc-chip-name">
                   {isUnindexed
                     ? `${activeDocument.filename} (Unindexed)`
@@ -80,20 +178,20 @@ export function ChatComposer({
                 </button>
               </div>
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                {isUnindexed ? 'Re-upload to index' : 'Document-scoped RAG'}
+                {isUnindexed ? 'Re-upload to index' : isImage ? 'Gemini Vision + RAG' : 'Document-scoped RAG'}
               </span>
             </motion.div>
           )}
         </AnimatePresence>
 
         <div className="composer-input-row">
-          <Tooltip content="Attach PDF, DOC, or DOCX">
+          <Tooltip content="Upload PDF, Word, or Image">
             <button
               type="button"
               className="icon-btn"
               onClick={onAttachClick}
               disabled={uploading || loading}
-              aria-label="Attach document"
+              aria-label="Upload file or image"
             >
               {uploading ? (
                 <Loader2
@@ -116,9 +214,11 @@ export function ChatComposer({
             disabled={loading}
             aria-label="Message Aazhi AI"
             placeholder={
-              activeDocument
-                ? `Ask anything about ${activeDocument.filename}...`
-                : 'Ask a question or drop a document anywhere...'
+              listening
+                ? 'Speak your question...'
+                : activeDocument
+                  ? `Ask or speak about ${activeDocument.filename}...`
+                  : 'Ask, upload a file/image, or tap mic...'
             }
           />
 
@@ -144,12 +244,32 @@ export function ChatComposer({
             )}
           </AnimatePresence>
 
+          {voiceSupported && (
+            <Tooltip content={listening ? 'Stop voice recording' : 'Voice message input'}>
+              <button
+                type="button"
+                className={`voice-mic-btn ${listening ? 'recording' : ''}`}
+                onClick={toggleVoice}
+                disabled={loading || transcribing}
+                aria-label={listening ? 'Stop voice input' : 'Start voice message'}
+              >
+                {transcribing ? (
+                  <Loader2 size={15} className="spin" />
+                ) : listening ? (
+                  <Square size={13} fill="currentColor" />
+                ) : (
+                  <Mic size={16} />
+                )}
+              </button>
+            </Tooltip>
+          )}
+
           <Tooltip content="Send message (Enter)">
             <motion.button
               type="button"
               whileTap={!loading && value.trim() ? { scale: 0.9 } : undefined}
               className="composer-send-btn"
-              onClick={onSend}
+              onClick={handleSendClick}
               disabled={loading || !value.trim()}
               aria-label="Send message"
             >
@@ -164,7 +284,7 @@ export function ChatComposer({
       </div>
 
       <div className="composer-footer">
-        <span>Enter to send · Shift + Enter for new line</span>
+        <span>Enter to send · Shift + Enter for new line · Mic for voice</span>
         <span>Press Ctrl+K / ⌘K for command palette</span>
       </div>
     </motion.div>

@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
+from pathlib import Path
 import time
 import uuid
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -308,6 +309,8 @@ def chat(
             user_id=current_user.id,
             history=history_for_rag,
             document_id=target_doc.id if target_doc else None,
+            attachment_path=Path(target_doc.storage_path) if target_doc else None,
+            attachment_filename=target_doc.filename if target_doc else None,
         )
         duration_str = f"{(time.perf_counter() - start):.1f}s"
 
@@ -401,3 +404,23 @@ def chat(
         db.rollback()
         print(f"Chat Error: {e}")
         raise HTTPException(status_code=500, detail=f"Error processing chat: {str(e)}")
+
+
+@router.post("/transcribe")
+async def transcribe_voice_message(
+    audio: UploadFile = File(...),
+    _current_user: User = Depends(get_current_user),
+):
+    """Transcribe a voice message audio clip using Gemini multimodal."""
+    audio_bytes = await audio.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio recording")
+    if len(audio_bytes) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Audio recording exceeds 15 MB limit")
+
+    mime_type = (audio.content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
+    try:
+        transcript = rag_service.transcribe_audio(audio_bytes, mime_type=mime_type)
+        return {"transcript": transcript}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Voice transcription failed: {str(exc)}")

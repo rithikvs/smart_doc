@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { FileText, Lightbulb, Sparkles, FileSearch, ArrowUpRight } from 'lucide-react';
+import { FileText, Lightbulb, Sparkles, FileSearch, ArrowUpRight, Plus, Upload } from 'lucide-react';
 import { AIOrb } from './AIOrb';
 
 const SUGGESTIONS = [
@@ -34,9 +34,15 @@ const SUGGESTIONS = [
   },
 ];
 
-export function WelcomeScreen({ orbState = 'idle', activeDocument, onSelectSuggestion }) {
+export function WelcomeScreen({
+  orbState = 'idle',
+  activeDocument,
+  onSelectSuggestion,
+  onNewChat,
+  onUploadClick,
+}) {
   return (
-    <div className="chat-scroll-area" style={{ display: 'flex' }}>
+    <div className="chat-scroll-area welcome-scroll-container" style={{ display: 'flex' }}>
       <motion.div
         className="welcome-view"
         initial={{ opacity: 0, y: 12 }}
@@ -47,8 +53,27 @@ export function WelcomeScreen({ orbState = 'idle', activeDocument, onSelectSugge
 
         <h1 className="welcome-title">Your documents. Now intelligent.</h1>
         <p className="welcome-subtitle">
-          Upload, explore and understand your documents with AI-powered conversations.
+          Upload PDFs, Word docs, or any image and explore them with text or voice AI conversations.
         </p>
+
+        <div className="welcome-quick-actions">
+          <button
+            type="button"
+            className="btn btn-primary welcome-action-btn"
+            onClick={onUploadClick}
+          >
+            <Upload size={15} />
+            <span>Upload File / Image</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary welcome-action-btn"
+            onClick={onNewChat}
+          >
+            <Plus size={15} />
+            <span>New Chat</span>
+          </button>
+        </div>
 
         <div className="suggestion-grid">
           {SUGGESTIONS.map((item, idx) => {

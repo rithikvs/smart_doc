@@ -19,6 +19,7 @@ import { Tooltip } from '../ui/Tooltip';
 export function ViewerToolbar({
   filename,
   isPdf,
+  isImage = false,
   currentPage,
   totalPages,
   zoom,
@@ -84,13 +85,13 @@ export function ViewerToolbar({
               <Download size={15} />
             </a>
           )}
-          {fileUrl && isPdf && (
+          {fileUrl && (isPdf || isImage) && (
             <a
-              href={`${fileUrl}#page=${currentPage}`}
+              href={isPdf ? `${fileUrl}#page=${currentPage}` : fileUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="icon-btn"
-              aria-label="Open PDF in new tab"
+              aria-label="Open file in new tab"
             >
               <ExternalLink size={15} />
             </a>
@@ -134,7 +135,11 @@ export function ViewerToolbar({
             </Tooltip>
 
             <div className="viewer-ctrl-divider" />
+          </>
+        )}
 
+        {(isPdf || isImage) && (
+          <>
             <Tooltip content="Zoom out">
               <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onZoomOut} disabled={zoom <= 50} aria-label="Zoom out">
                 <ZoomOut size={15} />
@@ -142,7 +147,7 @@ export function ViewerToolbar({
             </Tooltip>
 
             <span className="viewer-zoom-readout">
-              {Math.round(zoom)}%
+              {fitWidth && isImage ? 'Fit' : `${Math.round(zoom)}%`}
             </span>
 
             <Tooltip content="Zoom in">
@@ -167,15 +172,15 @@ export function ViewerToolbar({
 
         {fileUrl && (
           <>
-            <Tooltip content="Download document">
-              <a href={fileUrl} download={filename} className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Download document">
+            <Tooltip content="Download file">
+              <a href={fileUrl} download={filename} className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Download file">
                 <Download size={14} />
               </a>
             </Tooltip>
 
-            {isPdf && (
+            {(isPdf || isImage) && (
               <Tooltip content="Open in new tab">
-                <a href={`${fileUrl}#page=${currentPage}`} target="_blank" rel="noopener noreferrer" className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Open PDF in new tab">
+                <a href={isPdf ? `${fileUrl}#page=${currentPage}` : fileUrl} target="_blank" rel="noopener noreferrer" className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Open file in new tab">
                   <ExternalLink size={14} />
                 </a>
               </Tooltip>
