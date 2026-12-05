@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { Plus, Upload } from 'lucide-react';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageList } from './MessageList';
 import { ChatComposer } from './ChatComposer';
@@ -40,6 +41,27 @@ export function ChatWorkspace({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.36, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
     >
+      {messages.length > 0 && (
+        <div className="mobile-quick-bar" aria-label="Quick actions">
+          <button
+            type="button"
+            className="btn btn-primary mobile-quick-btn"
+            onClick={onAttachClick}
+          >
+            <Upload size={14} />
+            <span>Upload File</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary mobile-quick-btn"
+            onClick={onNewChat}
+          >
+            <Plus size={14} />
+            <span>New Chat</span>
+          </button>
+        </div>
+      )}
+
       {messages.length === 0 ? (
         <WelcomeScreen
           orbState={orbState}

@@ -42,14 +42,22 @@ export function WelcomeScreen({
   onUploadClick,
 }) {
   return (
-    <div className="chat-scroll-area welcome-scroll-container" style={{ display: 'flex' }}>
+    <div className="chat-scroll-area welcome-scroll-container">
       <motion.div
         className="welcome-view"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
       >
-        <AIOrb state={orbState} size="lg" />
+        <motion.div
+          className="welcome-orb-stage"
+          initial={{ opacity: 0, scale: 0.88 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <span className="welcome-orb-halo" aria-hidden="true" />
+          <AIOrb state={orbState} size="lg" />
+        </motion.div>
 
         <h1 className="welcome-title">Your documents. Now intelligent.</h1>
         <p className="welcome-subtitle">
@@ -57,22 +65,25 @@ export function WelcomeScreen({
         </p>
 
         <div className="welcome-quick-actions">
-          <button
+          <motion.button
             type="button"
-            className="btn btn-primary welcome-action-btn"
+            className="btn btn-primary welcome-action-btn welcome-upload-cta"
+            whileTap={{ scale: 0.97 }}
             onClick={onUploadClick}
+            title="Upload PDF, Word doc, or image"
           >
-            <Upload size={15} />
-            <span>Upload File / Image</span>
-          </button>
-          <button
+            <Upload size={16} />
+            <span>Upload File</span>
+          </motion.button>
+          <motion.button
             type="button"
-            className="btn btn-secondary welcome-action-btn"
+            className="btn btn-secondary welcome-action-btn welcome-newchat-cta"
+            whileTap={{ scale: 0.97 }}
             onClick={onNewChat}
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>New Chat</span>
-          </button>
+          </motion.button>
         </div>
 
         <div className="suggestion-grid">

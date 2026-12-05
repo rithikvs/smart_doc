@@ -5,7 +5,11 @@ export function AIOrb({ state = 'idle', size = 'lg' }) {
   const isBusy = state === 'generating' || state === 'processing' || state === 'uploading';
 
   return (
-    <div className={`ai-orb-wrapper ${state}`} style={{ width: px, height: px }} aria-hidden="true">
+    <div
+      className={`ai-orb-wrapper ${state} ${size === 'lg' ? 'ai-orb-hero' : ''}`}
+      style={{ width: px, height: px }}
+      aria-hidden="true"
+    >
       <div className="ai-orb-glow" />
       <svg width={px} height={px} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>

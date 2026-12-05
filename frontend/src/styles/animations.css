@@ -13,6 +13,11 @@
   50% { transform: scale(1.06); opacity: 0.96; }
 }
 
+@keyframes orbFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
 @keyframes particleFloat {
   0%, 100% { transform: translateY(0px) translateX(0px); opacity: 0.35; }
   50% { transform: translateY(-6px) translateX(3px); opacity: 0.9; }
