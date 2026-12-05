@@ -65,12 +65,17 @@ class DocumentProcessor:
                 self.openai_client = OpenAI(api_key=api_key)
 
         self.embedding_model = None
-        if not self.openai_client:
+        self._embedding_model_attempted = False
+
+    def _get_local_embedding_model(self):
+        if not self._embedding_model_attempted and not self.openai_client:
+            self._embedding_model_attempted = True
             try:
                 from sentence_transformers import SentenceTransformer
                 self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
             except ImportError:
                 print("Warning: No local embedding model available.")
+        return self.embedding_model
 
     def get_embedding(self, text: str) -> List[float]:
         """Generate embedding using OpenAI or local model."""
@@ -86,8 +91,9 @@ class DocumentProcessor:
             except Exception as e:
                 print(f"OpenAI embedding error: {e}, using fallback.")
 
-        if self.embedding_model:
-            return self.embedding_model.encode(text).tolist()
+        model = self._get_local_embedding_model()
+        if model:
+            return model.encode(text).tolist()
 
         return [0.0] * 384
 
@@ -380,9 +386,12 @@ class DocumentProcessor:
             return []
 
 
-# Singleton
-document_processor = DocumentProcessor()
+_document_processor: Optional[DocumentProcessor] = None
 
 
-def get_document_processor():
-    return document_processor
+def get_document_processor() -> DocumentProcessor:
+    """Return a lazily initialized DocumentProcessor singleton."""
+    global _document_processor
+    if _document_processor is None:
+        _document_processor = DocumentProcessor()
+    return _document_processor

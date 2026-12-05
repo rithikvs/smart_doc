@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { FileText, Lightbulb, Sparkles, FileSearch, ArrowUpRight, Plus, Upload } from 'lucide-react';
 import { AIOrb } from './AIOrb';
@@ -41,8 +41,16 @@ export function WelcomeScreen({
   onNewChat,
   onUploadClick,
 }) {
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, []);
+
   return (
-    <div className="chat-scroll-area welcome-scroll-container">
+    <div ref={scrollRef} className="chat-scroll-area welcome-scroll-container">
       <motion.div
         className="welcome-view"
         initial={{ opacity: 0, y: 12 }}

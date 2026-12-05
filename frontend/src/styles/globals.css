@@ -1174,9 +1174,9 @@ a:focus-visible,
     flex-shrink: 0;
   }
 
-  .welcome-scroll-container { padding: 14px 14px 16px !important; }
-  .welcome-view { margin: 0 auto !important; justify-content: flex-start; padding: 4px 0 16px !important; }
-  .welcome-orb-stage { padding: 8px; }
+  .welcome-scroll-container { padding: 18px 14px 18px !important; }
+  .welcome-view { margin: 0 auto !important; justify-content: flex-start; padding: 6px 0 16px !important; }
+  .welcome-orb-stage { padding: 12px; }
   .welcome-view .ai-orb-wrapper { transform: scale(0.86); }
   .welcome-title { font-size: 21px; margin-top: 6px; padding: 0 4px; }
   .welcome-subtitle { font-size: 13px; margin-top: 6px; line-height: 1.45; max-width: 340px; }
