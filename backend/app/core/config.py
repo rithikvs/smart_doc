@@ -13,12 +13,40 @@ for env_candidate in (BACKEND_DIR / ".env", Path(".env"), Path("backend/.env")):
         break
 
 
+def is_production_env() -> bool:
+    """Detect whether the backend is running in Railway or explicit production mode."""
+    railway_markers = (
+        "RAILWAY_ENVIRONMENT",
+        "RAILWAY_PROJECT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_PUBLIC_DOMAIN",
+    )
+    if any(os.getenv(k) for k in railway_markers):
+        return True
+    if os.getenv("ENVIRONMENT", "").strip().lower() == "production":
+        return True
+    if os.getenv("REQUIRE_POSTGRES", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    return False
+
+
 def _resolve_database_url() -> str:
     raw = os.getenv("DATABASE_URL", "").strip()
     if raw.startswith("postgres://"):
         raw = raw.replace("postgres://", "postgresql://", 1)
+
+    if is_production_env():
+        if not raw or not raw.startswith("postgresql://"):
+            raise RuntimeError(
+                "PostgreSQL DATABASE_URL is required in production/Railway. "
+                "Attach a Railway PostgreSQL database and set DATABASE_URL=${{Postgres.DATABASE_URL}}. "
+                "Refusing to fall back to temporary SQLite storage."
+            )
+        return raw
+
     if raw:
         return raw
+
     # Local development fallback when Postgres DATABASE_URL is unset
     return f"sqlite:///{(BACKEND_DIR / 'smartdoc_local.db').as_posix()}"
 
@@ -29,11 +57,13 @@ class Settings:
     APP_TITLE: str = "Aazhi AI API"
     APP_VERSION: str = "2.0.0"
 
+    IS_PRODUCTION: bool = is_production_env()
+
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
 
-    # Database (PostgreSQL on Railway/Production; optional SQLite fallback locally)
+    # Database (PostgreSQL mandatory in Railway/Production; optional SQLite fallback locally)
     DATABASE_URL: str = _resolve_database_url()
 
     # Firebase Admin Configuration
@@ -55,8 +85,11 @@ class Settings:
     # File constraints
     ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx"}
 
-    # CORS Origins (comma-separated in production, e.g. "https://smartdoc.vercel.app,http://localhost:3000")
-    CORS_ORIGINS_RAW: str = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    # CORS Origins (comma-separated in production)
+    CORS_ORIGINS_RAW: str = os.getenv(
+        "CORS_ORIGINS",
+        "https://smart-doc-hl9y.vercel.app,http://localhost:3000,http://127.0.0.1:3000",
+    )
 
     @property
     def cors_origins(self) -> List[str]:

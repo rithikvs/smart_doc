@@ -21,7 +21,7 @@ This guide covers deploying **Aazhi AI** in production with:
    - Keep this JSON secret! Never commit it to Git or put it in `frontend/`.
 5. **Authorize Production Domains:**
    - Go to **Authentication → Settings → Authorized domains**.
-   - Ensure `localhost` (for local dev) and your live Vercel domain (e.g., `your-smartdoc.vercel.app`) are listed.
+   - Ensure `localhost` (for local dev) and your live Vercel domain (`smart-doc-hl9y.vercel.app`) are listed.
 
 ---
 
@@ -42,7 +42,7 @@ This guide covers deploying **Aazhi AI** in production with:
    FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"...","private_key_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"..."}
    UPLOAD_DIR=/data/uploads
    CHROMA_DIR=/data/chroma_db
-   CORS_ORIGINS=https://your-smartdoc.vercel.app,http://localhost:3000
+   CORS_ORIGINS=https://smart-doc-hl9y.vercel.app,http://localhost:3000
    LOG_LEVEL=INFO
    ```
    > **Tip:** Paste the entire downloaded Firebase service account JSON on one line as `FIREBASE_SERVICE_ACCOUNT_JSON`. Alternatively set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` separately.
@@ -71,7 +71,7 @@ This guide covers deploying **Aazhi AI** in production with:
    ```
    *(All `REACT_APP_*` values are baked in during `npm run build` — trigger a Redeploy in Vercel whenever you update them.)*
 3. **Verify CORS & Authorized Domains:**
-   - Add your deployed Vercel URL (`https://your-smartdoc.vercel.app`) to:
+   - Add your deployed Vercel URL (`https://smart-doc-hl9y.vercel.app`) to:
      1. Railway `CORS_ORIGINS`
      2. Firebase Console → Authentication → Settings → **Authorized domains**
 
