@@ -13,19 +13,39 @@ for env_candidate in (BACKEND_DIR / ".env", Path(".env"), Path("backend/.env")):
         break
 
 
+def _resolve_database_url() -> str:
+    raw = os.getenv("DATABASE_URL", "").strip()
+    if raw.startswith("postgres://"):
+        raw = raw.replace("postgres://", "postgresql://", 1)
+    if raw:
+        return raw
+    # Local development fallback when Postgres DATABASE_URL is unset
+    return f"sqlite:///{(BACKEND_DIR / 'smartdoc_local.db').as_posix()}"
+
+
 class Settings:
     """Application configuration loaded from environment variables."""
 
-    APP_TITLE: str = "Document Chatbot API"
-    APP_VERSION: str = "1.0.0"
+    APP_TITLE: str = "Aazhi AI API"
+    APP_VERSION: str = "2.0.0"
 
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
 
+    # Database (PostgreSQL on Railway/Production; optional SQLite fallback locally)
+    DATABASE_URL: str = _resolve_database_url()
+
+    # Firebase Admin Configuration
+    FIREBASE_PROJECT_ID: str = os.getenv("FIREBASE_PROJECT_ID", "ai-doc-c5de0").strip() or "ai-doc-c5de0"
+    FIREBASE_SERVICE_ACCOUNT_JSON: str | None = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or None
+    FIREBASE_CREDENTIALS_PATH: str | None = os.getenv("FIREBASE_CREDENTIALS_PATH") or None
+    FIREBASE_CLIENT_EMAIL: str | None = os.getenv("FIREBASE_CLIENT_EMAIL") or None
+    FIREBASE_PRIVATE_KEY: str | None = os.getenv("FIREBASE_PRIVATE_KEY") or None
+
     # AI Keys & Models
     GOOGLE_API_KEY: str | None = os.getenv("GOOGLE_API_KEY") or None
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     OPENAI_API_KEY: str | None = os.getenv("OPENAI_API_KEY") or None
 
     # Persistent Storage Paths (override to /data/uploads and /data/chroma_db on Railway)
@@ -36,7 +56,7 @@ class Settings:
     ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx"}
 
     # CORS Origins (comma-separated in production, e.g. "https://smartdoc.vercel.app,http://localhost:3000")
-    CORS_ORIGINS_RAW: str = os.getenv("CORS_ORIGINS", "*")
+    CORS_ORIGINS_RAW: str = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
 
     @property
     def cors_origins(self) -> List[str]:
@@ -44,6 +64,10 @@ class Settings:
         if not raw or raw == "*":
             return ["*"]
         return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+    @property
+    def is_postgres(self) -> bool:
+        return self.DATABASE_URL.startswith("postgresql")
 
     def ensure_directories(self) -> None:
         self.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

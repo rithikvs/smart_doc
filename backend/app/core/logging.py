@@ -11,4 +11,4 @@ def setup_logging(level: str = "INFO") -> logging.Logger:
         handlers=[logging.StreamHandler(sys.stdout)],
         force=True,
     )
-    return logging.getLogger("smartdoc")
+    return logging.getLogger("aazhi_ai")

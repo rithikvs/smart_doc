@@ -1,22 +1,70 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useLocalStorage } from './useLocalStorage';
 import { chatService } from '../services/chatService';
 import { formatTimeNow } from '../utils/formatters';
 
-function createConversationShell() {
+function formatConvDateLabel(isoDate) {
+  if (!isoDate) return 'Today';
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return 'Recent';
+
+  const now = new Date();
+  const isToday =
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate();
+  if (isToday) return 'Today';
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    parsed.getFullYear() === yesterday.getFullYear() &&
+    parsed.getMonth() === yesterday.getMonth() &&
+    parsed.getDate() === yesterday.getDate();
+  if (isYesterday) return 'Yesterday';
+
+  return parsed.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatMessageTime(isoDate) {
+  if (!isoDate) return formatTimeNow();
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return formatTimeNow();
+  return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function mapServerMessage(m) {
   return {
-    id: `conv-${Date.now()}`,
-    title: 'New Conversation',
-    date: 'Today',
-    messages: [],
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    sources: m.sources || [],
+    documentId: m.document_id || null,
+    documentFilename: m.document_filename || null,
+    liked: m.feedback === 'like',
+    disliked: m.feedback === 'dislike',
+    duration: m.duration || null,
+    isError: Boolean(m.is_error),
+    timestamp: formatMessageTime(m.created_at),
+  };
+}
+
+function mapServerConversation(c, existing = null) {
+  return {
+    id: c.id,
+    title: c.title || 'New Conversation',
+    date: formatConvDateLabel(c.updated_at || c.created_at),
+    updatedAt: c.updated_at || c.created_at,
+    documentId: c.document_id || null,
+    messages: existing?.messages || [],
+    messagesLoaded: existing?.messagesLoaded || false,
   };
 }
 
 export function useChat({ onToast }) {
-  const [conversations, setConversations] = useLocalStorage('smartdoc_conversations', () => [
-    createConversationShell(),
-  ]);
-  const [activeConvId, setActiveConvId] = useState(() => conversations[0]?.id || 'default');
+  const [conversations, setConversations] = useState([]);
+  const [activeConvId, setActiveConvId] = useState(null);
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
   const [loading, setLoading] = useState(false);
   const [elapsedTimer, setElapsedTimer] = useState('0.0');
 
@@ -24,19 +72,66 @@ export function useChat({ onToast }) {
   const timerIntervalRef = useRef(null);
 
   const activeConversation = useMemo(() => {
-    return conversations.find((c) => c.id === activeConvId) || conversations[0];
+    if (!activeConvId) return null;
+    return conversations.find((c) => c.id === activeConvId) || null;
   }, [conversations, activeConvId]);
-
-  useEffect(() => {
-    if (activeConversation && activeConversation.id !== activeConvId) {
-      setActiveConvId(activeConversation.id);
-    }
-  }, [activeConversation, activeConvId]);
 
   const messages = useMemo(
     () => activeConversation?.messages || [],
     [activeConversation]
   );
+
+  const loadConversationMessages = useCallback(async (convId) => {
+    if (!convId) return;
+    setLoadingMessages(true);
+    try {
+      const detail = await chatService.getConversation(convId);
+      const hydrated = (detail.messages || []).map(mapServerMessage);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                title: detail.title || c.title,
+                date: formatConvDateLabel(detail.updated_at || detail.created_at),
+                messages: hydrated,
+                messagesLoaded: true,
+              }
+            : c
+        )
+      );
+    } catch (err) {
+      console.error('Failed to load conversation messages:', err);
+      onToast?.(err.response?.data?.detail || 'Failed to load conversation history.', 'error');
+    } finally {
+      setLoadingMessages(false);
+    }
+  }, [onToast]);
+
+  const fetchConversations = useCallback(async () => {
+    setLoadingConversations(true);
+    try {
+      const list = await chatService.listConversations();
+      if (list.length > 0) {
+        const mapped = list.map((item) => mapServerConversation(item));
+        setConversations(mapped);
+        const firstId = mapped[0].id;
+        setActiveConvId(firstId);
+        await loadConversationMessages(firstId);
+      } else {
+        setConversations([]);
+        setActiveConvId(null);
+      }
+    } catch (err) {
+      console.error('Failed to fetch conversations:', err);
+    } finally {
+      setLoadingConversations(false);
+    }
+  }, [loadConversationMessages]);
+
+  useEffect(() => {
+    fetchConversations();
+  }, [fetchConversations]);
 
   useEffect(() => {
     if (loading) {
@@ -60,49 +155,94 @@ export function useChat({ onToast }) {
     };
   }, [loading]);
 
-  const appendMessage = useCallback((targetConvId, messageObj) => {
-    setConversations((prev) =>
-      prev.map((conv) => {
-        if (conv.id !== targetConvId) return conv;
-        const nextMessages = [...conv.messages, messageObj];
-        let nextTitle = conv.title;
-        if (
-          conv.title === 'New Conversation' &&
-          messageObj.role === 'user' &&
-          messageObj.content.trim()
-        ) {
-          const clean = messageObj.content.trim();
-          nextTitle = clean.length > 36 ? `${clean.slice(0, 36)}...` : clean;
-        }
-        return { ...conv, title: nextTitle, date: 'Today', messages: nextMessages };
-      })
-    );
-  }, [setConversations]);
+  const selectConversation = useCallback(
+    async (convId) => {
+      setActiveConvId(convId);
+      const target = conversations.find((c) => c.id === convId);
+      if (target && !target.messagesLoaded) {
+        await loadConversationMessages(convId);
+      }
+    },
+    [conversations, loadConversationMessages]
+  );
 
-  const createNewChat = useCallback(() => {
-    const newConv = createConversationShell();
-    setConversations((prev) => [newConv, ...prev]);
-    setActiveConvId(newConv.id);
-    return newConv.id;
-  }, [setConversations]);
+  const createNewChat = useCallback(async () => {
+    try {
+      const created = await chatService.createConversation({ title: 'New Conversation' });
+      const mapped = {
+        ...mapServerConversation(created),
+        messages: [],
+        messagesLoaded: true,
+      };
+      setConversations((prev) => [mapped, ...prev]);
+      setActiveConvId(mapped.id);
+      return mapped.id;
+    } catch (err) {
+      onToast?.(err.response?.data?.detail || 'Could not create conversation.', 'error');
+      return null;
+    }
+  }, [onToast]);
+
+  const renameConversation = useCallback(
+    async (convId, rawTitle) => {
+      const cleanTitle = (rawTitle || '').trim();
+      if (!cleanTitle) return false;
+
+      try {
+        const updated = await chatService.renameConversation(convId, cleanTitle);
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  title: updated.title,
+                  date: formatConvDateLabel(updated.updated_at || updated.created_at),
+                }
+              : c
+          )
+        );
+        onToast?.('Conversation renamed.', 'success');
+        return true;
+      } catch (err) {
+        onToast?.(err.response?.data?.detail || 'Failed to rename conversation.', 'error');
+        return false;
+      }
+    },
+    [onToast]
+  );
 
   const deleteConversation = useCallback(
-    (convId) => {
-      setConversations((prev) => {
-        const remaining = prev.filter((c) => c.id !== convId);
-        if (remaining.length === 0) {
-          const fresh = createConversationShell();
-          setActiveConvId(fresh.id);
-          return [fresh];
-        }
+    async (convId) => {
+      try {
+        await chatService.deleteConversation(convId);
+        let nextActiveId = null;
+        let needsLoad = false;
+
+        setConversations((prev) => {
+          const remaining = prev.filter((c) => c.id !== convId);
+          if (activeConvId === convId && remaining.length > 0) {
+            nextActiveId = remaining[0].id;
+            needsLoad = !remaining[0].messagesLoaded;
+          } else if (activeConvId === convId) {
+            nextActiveId = null;
+          } else {
+            nextActiveId = activeConvId;
+          }
+          return remaining;
+        });
+
         if (activeConvId === convId) {
-          setActiveConvId(remaining[0].id);
+          setActiveConvId(nextActiveId);
+          if (nextActiveId && needsLoad) {
+            loadConversationMessages(nextActiveId);
+          }
         }
-        return remaining;
-      });
-      onToast?.('Conversation removed.', 'info');
+        onToast?.('Conversation deleted.', 'info');
+      } catch (err) {
+        onToast?.(err.response?.data?.detail || 'Failed to delete conversation.', 'error');
+      }
     },
-    [activeConvId, onToast, setConversations]
+    [activeConvId, loadConversationMessages, onToast]
   );
 
   const sendMessage = useCallback(
@@ -110,37 +250,101 @@ export function useChat({ onToast }) {
       const trimmed = (text || '').trim();
       if (!trimmed || isSendingRef.current) return false;
 
-      const convId = activeConversation?.id || createNewChat();
       isSendingRef.current = true;
       setLoading(true);
 
-      const userMsg = {
-        id: `msg-u-${Date.now()}`,
+      let targetConvId = activeConversation?.id || null;
+      const tempConvId = targetConvId || `temp-conv-${Date.now()}`;
+      const tempUserMsgId = `temp-u-${Date.now()}`;
+
+      const optimisticUserMsg = {
+        id: tempUserMsgId,
         role: 'user',
         content: trimmed,
         timestamp: formatTimeNow(),
       };
-      appendMessage(convId, userMsg);
+
+      if (!targetConvId) {
+        const autoTitle = trimmed.length > 36 ? `${trimmed.slice(0, 36)}...` : trimmed;
+        setConversations((prev) => [
+          {
+            id: tempConvId,
+            title: autoTitle,
+            date: 'Today',
+            documentId: documentId || null,
+            messages: [optimisticUserMsg],
+            messagesLoaded: true,
+          },
+          ...prev,
+        ]);
+        setActiveConvId(tempConvId);
+      } else {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === targetConvId
+              ? {
+                  ...c,
+                  title:
+                    c.title === 'New Conversation'
+                      ? trimmed.length > 36
+                        ? `${trimmed.slice(0, 36)}...`
+                        : trimmed
+                      : c.title,
+                  date: 'Today',
+                  messages: [...c.messages, optimisticUserMsg],
+                  messagesLoaded: true,
+                }
+              : c
+          )
+        );
+      }
 
       const startTime = performance.now();
       try {
         const data = await chatService.sendMessage({
           message: trimmed,
-          conversationId: convId,
+          conversationId: targetConvId,
           documentId: documentId || undefined,
         });
 
-        const duration = ((performance.now() - startTime) / 1000).toFixed(1);
-        appendMessage(convId, {
-          id: `msg-a-${Date.now()}`,
+        const duration = data.duration || `${((performance.now() - startTime) / 1000).toFixed(1)}s`;
+        const realConvId = data.conversation_id;
+
+        const assistantMsg = {
+          id: data.assistant_message_id || `msg-a-${Date.now()}`,
           role: 'assistant',
           content: data.response,
           sources: data.sources || [],
           documentId: documentId || null,
           documentFilename: documentFilename || null,
+          liked: false,
+          disliked: false,
           timestamp: formatTimeNow(),
-          duration: `${duration}s`,
+          duration,
+        };
+
+        setConversations((prev) => {
+          const updated = prev.map((c) => {
+            if (c.id !== tempConvId && c.id !== realConvId) return c;
+            const replacedMessages = c.messages.map((m) =>
+              m.id === tempUserMsgId && data.user_message_id ? { ...m, id: data.user_message_id } : m
+            );
+            return {
+              ...c,
+              id: realConvId,
+              title: data.title || c.title,
+              date: 'Today',
+              messages: [...replacedMessages, assistantMsg],
+              messagesLoaded: true,
+            };
+          });
+          // Move active conversation to top since updated_at changed
+          const active = updated.find((c) => c.id === realConvId);
+          const others = updated.filter((c) => c.id !== realConvId);
+          return active ? [active, ...others] : updated;
         });
+
+        setActiveConvId(realConvId);
         return true;
       } catch (err) {
         const duration = ((performance.now() - startTime) / 1000).toFixed(1);
@@ -152,7 +356,7 @@ export function useChat({ onToast }) {
               ? 'Cannot reach the backend server.'
               : err.message || 'Unknown error occurred.');
 
-        appendMessage(convId, {
+        const errorMsg = {
           id: `msg-e-${Date.now()}`,
           role: 'assistant',
           content: `**Request Error:** ${detail}`,
@@ -160,7 +364,15 @@ export function useChat({ onToast }) {
           sources: [],
           timestamp: formatTimeNow(),
           duration: `${duration}s`,
-        });
+        };
+
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === tempConvId || c.id === targetConvId
+              ? { ...c, messages: [...c.messages, errorMsg] }
+              : c
+          )
+        );
         onToast?.(detail, 'error');
         return false;
       } finally {
@@ -168,7 +380,7 @@ export function useChat({ onToast }) {
         setLoading(false);
       }
     },
-    [activeConversation, appendMessage, createNewChat, onToast]
+    [activeConversation, onToast]
   );
 
   const regenerateResponse = useCallback(
@@ -200,29 +412,34 @@ export function useChat({ onToast }) {
       const startTime = performance.now();
 
       try {
+        const isPersistedConv = !String(convId).startsWith('temp-conv-');
         const data = await chatService.sendMessage({
           message: prevUserText,
-          conversationId: convId,
+          conversationId: isPersistedConv ? convId : null,
           documentId: targetDocId || undefined,
+          regenerate: true,
+          replaceMessageId: !String(msgId).startsWith('msg-e-') && !String(msgId).startsWith('msg-sys-') ? msgId : null,
         });
 
-        const duration = ((performance.now() - startTime) / 1000).toFixed(1);
+        const duration = data.duration || `${((performance.now() - startTime) / 1000).toFixed(1)}s`;
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== convId) return c;
             return {
               ...c,
+              id: data.conversation_id || c.id,
               messages: c.messages.map((m) =>
                 m.id === msgId
                   ? {
                       ...m,
+                      id: data.assistant_message_id || m.id,
                       content: data.response,
                       sources: data.sources || [],
                       documentId: targetDocId,
                       documentFilename: targetDocFilename,
                       isError: false,
                       timestamp: formatTimeNow(),
-                      duration: `${duration}s`,
+                      duration,
                     }
                   : m
               ),
@@ -237,74 +454,118 @@ export function useChat({ onToast }) {
         setLoading(false);
       }
     },
-    [activeConversation, onToast, setConversations]
+    [activeConversation, onToast]
   );
 
   const toggleFeedback = useCallback(
-    (msgId, type) => {
+    async (msgId, type) => {
       if (!activeConversation) return;
       const convId = activeConversation.id;
+      const target = activeConversation.messages.find((m) => m.id === msgId);
+      if (!target) return;
+
+      let nextFeedback = null;
+      if (type === 'like') {
+        nextFeedback = target.liked ? null : 'like';
+      } else {
+        nextFeedback = target.disliked ? null : 'dislike';
+      }
+
       setConversations((prev) =>
         prev.map((c) => {
           if (c.id !== convId) return c;
           return {
             ...c,
-            messages: c.messages.map((m) => {
-              if (m.id !== msgId) return m;
-              if (type === 'like') return { ...m, liked: !m.liked, disliked: false };
-              return { ...m, disliked: !m.disliked, liked: false };
-            }),
+            messages: c.messages.map((m) =>
+              m.id === msgId
+                ? { ...m, liked: nextFeedback === 'like', disliked: nextFeedback === 'dislike' }
+                : m
+            ),
           };
         })
       );
+
+      if (!String(msgId).startsWith('msg-') && !String(msgId).startsWith('temp-')) {
+        try {
+          await chatService.updateMessageFeedback(msgId, nextFeedback);
+        } catch (err) {
+          console.warn('Feedback persistence warning:', err);
+        }
+      }
     },
-    [activeConversation, setConversations]
+    [activeConversation]
   );
 
   const deleteMessage = useCallback(
-    (msgId) => {
+    async (msgId) => {
       if (!activeConversation) return;
       const convId = activeConversation.id;
+
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convId ? { ...c, messages: c.messages.filter((m) => m.id !== msgId) } : c
         )
       );
+
+      if (!String(msgId).startsWith('msg-') && !String(msgId).startsWith('temp-')) {
+        try {
+          await chatService.deleteMessage(msgId);
+        } catch (err) {
+          console.warn('Delete message warning:', err);
+        }
+      }
     },
-    [activeConversation, setConversations]
+    [activeConversation]
   );
 
   const addSystemNotice = useCallback(
     (filename, docId) => {
-      const convId = activeConversation?.id || createNewChat();
-      appendMessage(convId, {
-        id: `msg-sys-${Date.now()}`,
-        role: 'assistant',
-        content: `Document **${filename}** is indexed and ready. Ask any question or request a summary with page citations.`,
-        documentId: docId,
-        documentFilename: filename,
-        sources: ['Document'],
-        timestamp: formatTimeNow(),
-        duration: null,
-      });
+      if (!activeConversation) return;
+      const convId = activeConversation.id;
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `msg-sys-${Date.now()}`,
+                    role: 'assistant',
+                    content: `Document **${filename}** is indexed and ready. Ask any question or request a summary with page citations.`,
+                    documentId: docId,
+                    documentFilename: filename,
+                    sources: ['Document'],
+                    timestamp: formatTimeNow(),
+                    duration: null,
+                  },
+                ],
+              }
+            : c
+        )
+      );
     },
-    [activeConversation, appendMessage, createNewChat]
+    [activeConversation]
   );
 
   return {
     conversations,
     activeConvId,
-    setActiveConvId,
+    setActiveConvId: selectConversation,
     activeConversation,
     messages,
     loading,
+    loadingConversations,
+    loadingMessages,
     elapsedTimer,
     createNewChat,
+    renameConversation,
     deleteConversation,
     sendMessage,
     regenerateResponse,
     toggleFeedback,
     deleteMessage,
     addSystemNotice,
+    refreshConversations: fetchConversations,
   };
 }

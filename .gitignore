@@ -24,6 +24,12 @@ build/
 chroma_db/
 **/chroma_db/
 *.sqlite3
+*.db
+
+# Firebase Admin Service Account Key Files
+*firebase-adminsdk*.json
+firebase-service-account*.json
+*serviceAccount*.json
 
 # Uploaded User Documents & Test Files
 uploads/*

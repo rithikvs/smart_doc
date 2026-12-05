@@ -3,15 +3,19 @@ import { motion } from 'framer-motion';
 import { Menu, FileCheck, FileText, AlertTriangle, Search, PanelRight, PanelRightClose } from 'lucide-react';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { Tooltip } from '../ui/Tooltip';
+import { ProfileMenu } from '../auth/ProfileMenu';
 
 export function Header({
   activeDocument,
   viewerOpen,
   theme,
+  user,
   onToggleViewer,
   onToggleTheme,
   onOpenCommandPalette,
   onOpenMobileMenu,
+  onOpenSettings,
+  onLogout,
 }) {
   const isUnindexed = Boolean(activeDocument && !activeDocument.document_id);
 
@@ -68,6 +72,8 @@ export function Header({
             <span className="header-viewer-label-mobile">{viewerOpen ? 'Chat' : 'Document'}</span>
           </button>
         </Tooltip>
+
+        <ProfileMenu user={user} onLogout={onLogout} onOpenSettings={onOpenSettings} />
       </div>
     </motion.header>
   );

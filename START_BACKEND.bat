@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title SmartDoc AI Backend Server
+title Aazhi AI Backend Server
 color 0A
 cd /d "%~dp0backend"
 echo Current directory: %CD%

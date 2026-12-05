@@ -13,6 +13,8 @@ import { Button } from '../ui/Button';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { ToastStack } from '../ui/Toast';
 import { chatService } from '../../services/chatService';
+import { useAuth } from '../../context/AuthContext';
+import { AccountSecurityPanel } from '../auth/AccountSecurityPanel';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
 export function AppShell({
@@ -26,6 +28,7 @@ export function AppShell({
   commandPaletteOpen,
   setCommandPaletteOpen,
 }) {
+  const { user, logout } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -43,7 +46,11 @@ export function AppShell({
   const dragCounterRef = useRef(0);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [backendStatus, setBackendStatus] = useState({ healthy: true, geminiStatus: 'Active' });
+  const [backendStatus, setBackendStatus] = useState({
+    healthy: true,
+    geminiStatus: 'Active',
+    database: 'PostgreSQL',
+  });
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
     title: '',
@@ -59,7 +66,7 @@ export function AppShell({
     chatService
       .getHealth()
       .then((status) => setBackendStatus(status))
-      .catch(() => setBackendStatus({ healthy: false, geminiStatus: 'Offline' }));
+      .catch(() => setBackendStatus({ healthy: false, geminiStatus: 'Offline', database: 'Unavailable' }));
   }, [settingsOpen]);
 
   useEffect(() => {
@@ -197,9 +204,9 @@ export function AppShell({
       title: 'Delete Conversation',
       description: `Are you sure you want to delete "${conv.title}"? This action cannot be undone.`,
       confirmLabel: 'Delete Chat',
-      onConfirm: () => {
-        chat.deleteConversation(conv.id);
+      onConfirm: async () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
+        await chat.deleteConversation(conv.id);
       },
     });
   };
@@ -208,7 +215,7 @@ export function AppShell({
     setConfirmState({
       isOpen: true,
       title: 'Delete Document',
-      description: `Delete "${filename}" from uploads and remove its embeddings from ChromaDB?`,
+      description: `Delete "${filename}" from your library and remove its embeddings from ChromaDB?`,
       confirmLabel: 'Delete Document',
       onConfirm: async () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
@@ -224,7 +231,7 @@ export function AppShell({
     setConfirmState({
       isOpen: true,
       title: 'Clear All Documents',
-      description: 'This will permanently delete all uploaded files and reset the ChromaDB vector index. Continue?',
+      description: 'This will permanently delete all of your uploaded files and reset your vector index. Continue?',
       confirmLabel: 'Clear All',
       onConfirm: async () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
@@ -258,6 +265,7 @@ export function AppShell({
         activeConvId={chat.activeConvId}
         onSelectConversation={(id) => chat.setActiveConvId(id)}
         onNewChat={chat.createNewChat}
+        onRenameConversation={chat.renameConversation}
         onDeleteConversation={requestDeleteConversation}
         documents={docs.documents}
         activeDocument={docs.activeDocument}
@@ -281,10 +289,11 @@ export function AppShell({
             chat.setActiveConvId(id);
             setMobileDrawerOpen(false);
           }}
-          onNewChat={() => {
-            chat.createNewChat();
+          onNewChat={async () => {
+            await chat.createNewChat();
             setMobileDrawerOpen(false);
           }}
+          onRenameConversation={chat.renameConversation}
           onDeleteConversation={requestDeleteConversation}
           documents={docs.documents}
           activeDocument={docs.activeDocument}
@@ -312,15 +321,18 @@ export function AppShell({
           activeDocument={docs.activeDocument}
           viewerOpen={viewerOpen}
           theme={theme}
+          user={user}
           onToggleViewer={() => setViewerOpen((v) => !v)}
           onToggleTheme={onToggleTheme}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onOpenMobileMenu={() => setMobileDrawerOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={logout}
         />
 
         <ChatWorkspace
           messages={chat.messages}
-          loading={chat.loading}
+          loading={chat.loading || chat.loadingMessages}
           elapsedTimer={chat.elapsedTimer}
           uploading={isUploading}
           uploadPhase={docs.uploadState.phase}
@@ -444,10 +456,19 @@ export function AppShell({
             </span>
           </div>
 
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12, borderBottom: '1px solid var(--border-subtle)' }}>
+            <span>Database Storage</span>
+            <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
+              {backendStatus.database}
+            </span>
+          </div>
+
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span>Command Palette Shortcut</span>
             <span className="kbd-hint">Ctrl + K / Cmd + K</span>
           </div>
+
+          <AccountSecurityPanel onToast={onToast} />
         </div>
       </Modal>
 

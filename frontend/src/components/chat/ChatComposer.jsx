@@ -114,7 +114,7 @@ export function ChatComposer({
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={loading}
-            aria-label="Message SmartDoc AI"
+            aria-label="Message Aazhi AI"
             placeholder={
               activeDocument
                 ? `Ask anything about ${activeDocument.filename}...`

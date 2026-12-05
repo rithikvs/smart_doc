@@ -5,13 +5,14 @@ import {
   Upload,
   Search,
   MessageSquare,
+  Pencil,
   Trash2,
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
   X,
 } from 'lucide-react';
-import { SmartDocLogo } from '../../assets/SmartDocLogo';
+import { AazhiLogo } from '../../assets/AazhiLogo';
 import { DocumentList } from '../documents/DocumentList';
 import { Tooltip } from '../ui/Tooltip';
 
@@ -22,6 +23,7 @@ export function Sidebar({
   activeConvId,
   onSelectConversation,
   onNewChat,
+  onRenameConversation,
   onDeleteConversation,
   documents,
   activeDocument,
@@ -36,6 +38,8 @@ export function Sidebar({
   isMobile = false,
 }) {
   const [searchFocused, setSearchFocused] = useState(false);
+  const [editingConvId, setEditingConvId] = useState(null);
+  const [editingTitle, setEditingTitle] = useState('');
   const searchInputRef = useRef(null);
 
   const filteredConversations = conversations.filter((c) =>
@@ -50,6 +54,23 @@ export function Sidebar({
       onToggleCollapse?.();
       setTimeout(() => searchInputRef.current?.focus(), 220);
     }
+  };
+
+  const startRename = (conv) => {
+    setEditingConvId(conv.id);
+    setEditingTitle(conv.title);
+  };
+
+  const commitRename = async (conv) => {
+    const trimmed = editingTitle.trim();
+    setEditingConvId(null);
+    if (!trimmed || trimmed === conv.title) return;
+    await onRenameConversation?.(conv.id, trimmed);
+  };
+
+  const cancelRename = () => {
+    setEditingConvId(null);
+    setEditingTitle('');
   };
 
   return (
@@ -77,9 +98,9 @@ export function Sidebar({
         >
           <div className="brand-glow" />
           <div className="brand-mark">
-            <SmartDocLogo size={16} />
+            <AazhiLogo size={20} />
           </div>
-          {(!collapsed || isMobile) && <span className="brand-name">SmartDoc AI</span>}
+          {(!collapsed || isMobile) && <span className="brand-name">Aazhi AI</span>}
         </motion.div>
 
         {!isMobile && !collapsed && (
@@ -161,11 +182,12 @@ export function Sidebar({
 
           <div className="nav-list">
             {filteredConversations.length === 0 && (!collapsed || isMobile) ? (
-              <div className="sidebar-empty">No matching conversations</div>
+              <div className="sidebar-empty">No conversations yet</div>
             ) : (
               <AnimatePresence initial={false}>
                 {filteredConversations.map((conv) => {
                   const isActive = conv.id === activeConvId;
+                  const isEditing = editingConvId === conv.id;
                   const node = (
                     <motion.div
                       key={conv.id}
@@ -175,11 +197,13 @@ export function Sidebar({
                       exit={{ opacity: 0, x: -12, height: 0, marginBottom: 0 }}
                       transition={{ duration: 0.2 }}
                       className={`nav-item ${isActive ? 'active' : ''}`}
-                      onClick={() => onSelectConversation(conv.id)}
+                      onClick={() => {
+                        if (!isEditing) onSelectConversation(conv.id);
+                      }}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                        if (!isEditing && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           onSelectConversation(conv.id);
                         }
@@ -202,14 +226,52 @@ export function Sidebar({
                         <MessageSquare size={14} className="nav-item-icon" />
                         {(!collapsed || isMobile) && (
                           <div className="nav-item-meta">
-                            <span className="nav-item-title">{conv.title}</span>
-                            <span className="nav-item-sub">{conv.date}</span>
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                className="nav-item-rename-input"
+                                value={editingTitle}
+                                autoFocus
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => setEditingTitle(e.target.value)}
+                                onBlur={() => commitRename(conv)}
+                                onKeyDown={(e) => {
+                                  e.stopPropagation();
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    commitRename(conv);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelRename();
+                                  }
+                                }}
+                                aria-label="Rename conversation title"
+                              />
+                            ) : (
+                              <>
+                                <span className="nav-item-title">{conv.title}</span>
+                                <span className="nav-item-sub">{conv.date}</span>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>
 
-                      {(!collapsed || isMobile) && (
+                      {(!collapsed || isMobile) && !isEditing && (
                         <div className="nav-item-actions">
+                          {onRenameConversation && (
+                            <button
+                              type="button"
+                              className="nav-item-edit"
+                              aria-label={`Rename conversation ${conv.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                startRename(conv);
+                              }}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="nav-item-delete"

@@ -26,17 +26,68 @@ export function DocumentViewer({
   onClose,
 }) {
   const [resolvedTotal, setResolvedTotal] = useState(totalPages || 0);
+  const [fetchedBlobUrl, setFetchedBlobUrl] = useState(null);
+  const [fetchingFile, setFetchingFile] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
 
   useEffect(() => {
     setResolvedTotal(document?.total_pages || totalPages || 0);
   }, [document, totalPages]);
 
+  const docRef = document?.document_id || document?.filename || null;
+  const directBlobUrl = document?.fileUrl || null;
+
+  useEffect(() => {
+    if (!document) {
+      setFetchedBlobUrl(null);
+      setFetchingFile(false);
+      setFetchError(null);
+      return undefined;
+    }
+
+    if (directBlobUrl) {
+      setFetchedBlobUrl(directBlobUrl);
+      setFetchingFile(false);
+      setFetchError(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    let createdObjectUrl = null;
+    setFetchingFile(true);
+    setFetchError(null);
+    setFetchedBlobUrl(null);
+
+    documentService
+      .fetchDocumentBlobUrl(docRef)
+      .then((objectUrl) => {
+        if (cancelled) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        createdObjectUrl = objectUrl;
+        setFetchedBlobUrl(objectUrl);
+        setFetchingFile(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Authenticated document fetch failed:', err);
+        setFetchError(err.response?.data?.detail || 'Unable to load protected document preview.');
+        setFetchingFile(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
+      }
+    };
+  }, [document, docRef, directBlobUrl]);
+
   const filename = document?.filename || '';
   const isPdf = isPdfFilename(filename);
   const isWord = isWordFilename(filename);
-  const fileUrl = document
-    ? document.fileUrl || documentService.getDocumentFileUrl(document.filename)
-    : null;
+  const fileUrl = fetchedBlobUrl;
 
   const handleTotalChange = (num) => {
     setResolvedTotal(num);
@@ -72,6 +123,18 @@ export function DocumentViewer({
           <p style={{ fontSize: 12.5, marginTop: 6, maxWidth: 280 }}>
             Select a document from the sidebar or upload a new file to inspect it here.
           </p>
+        </div>
+      ) : fetchingFile ? (
+        <div className="viewer-canvas-scroll">
+          <div style={{ width: '100%', maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Skeleton height={24} width="50%" />
+            <Skeleton height={500} borderRadius={8} />
+          </div>
+        </div>
+      ) : fetchError ? (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center', color: 'var(--text-secondary)' }}>
+          <AlertCircle size={32} color="var(--error)" style={{ marginBottom: 10 }} />
+          <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>{fetchError}</p>
         </div>
       ) : isPdf ? (
         <Suspense

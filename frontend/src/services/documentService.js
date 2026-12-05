@@ -18,8 +18,8 @@ export const documentService = {
     return response.data;
   },
 
-  async deleteDocument(filename) {
-    const response = await api.delete(`/api/documents/file/${encodeURIComponent(filename)}`);
+  async deleteDocument(fileRef) {
+    const response = await api.delete(`/api/documents/file/${encodeURIComponent(fileRef)}`);
     return response.data;
   },
 
@@ -28,7 +28,15 @@ export const documentService = {
     return response.data;
   },
 
-  getDocumentFileUrl(filename) {
-    return `${API_BASE_URL}/api/documents/file/${encodeURIComponent(filename)}`;
+  async fetchDocumentBlobUrl(fileRef) {
+    const response = await api.get(`/api/documents/file/${encodeURIComponent(fileRef)}`, {
+      responseType: 'blob',
+      timeout: 60000,
+    });
+    return URL.createObjectURL(response.data);
+  },
+
+  getDocumentFileUrl(fileRef) {
+    return `${API_BASE_URL}/api/documents/file/${encodeURIComponent(fileRef)}`;
   },
 };

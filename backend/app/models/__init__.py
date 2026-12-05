@@ -1,3 +1,3 @@
-from app.models.conversation import conversation_store, ConversationStore
+from app.models.db_models import Conversation, Document, Message, User
 
-__all__ = ["conversation_store", "ConversationStore"]
+__all__ = ["User", "Document", "Conversation", "Message"]

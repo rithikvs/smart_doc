@@ -51,7 +51,7 @@ export function ChatMessage({
           <>
             <div className="assistant-mobile-header">
               <AIOrb state="idle" size="sm" />
-              <span>SmartDoc AI</span>
+              <span>Aazhi AI</span>
             </div>
 
             <div className="assistant-body">

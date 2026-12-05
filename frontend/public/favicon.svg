@@ -1,0 +1,21 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191B23" />
+      <stop offset="100%" stop-color="#0C0D10" />
+    </linearGradient>
+    <linearGradient id="stroke" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFAA70" />
+      <stop offset="55%" stop-color="#FF6B2C" />
+      <stop offset="100%" stop-color="#E54D14" />
+    </linearGradient>
+    <linearGradient id="wave" x1="14" y1="36" x2="50" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD4B8" />
+      <stop offset="100%" stop-color="#FF6B2C" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#FF6B2C" stroke-opacity="0.38" stroke-width="2" />
+  <path d="M16 48L30.2 14.4C30.9 12.7 33.1 12.7 33.8 14.4L48 48" stroke="url(#stroke)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M12 41C18.2 35 24.4 35 30.6 39.8C36.8 44.6 43.6 44 52 36.8" stroke="url(#wave)" stroke-width="4.2" stroke-linecap="round" />
+  <path d="M32 22.5L34.2 27.1L38.8 29.3L34.2 31.5L32 36.1L29.8 31.5L25.2 29.3L29.8 27.1L32 22.5Z" fill="url(#stroke)" />
+</svg>
