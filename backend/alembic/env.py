@@ -7,7 +7,9 @@ from app.db.database import Base
 import app.models.db_models  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
+# Prefer direct/unpooled URL for DDL migrations (Neon PgBouncer best practice)
+migration_db_url = settings.DATABASE_URL_UNPOOLED or settings.DATABASE_URL
+config.set_main_option("sqlalchemy.url", migration_db_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

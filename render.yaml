@@ -1,0 +1,40 @@
+# Render Blueprint for Aazhi AI FastAPI Backend
+# Frontend remains hosted separately on Vercel (never deployed to Render).
+# Note: Free Web Services have 512 MB RAM and ephemeral disk storage.
+# Do NOT connect permanent production data to temporary storage without configuring
+# durable PostgreSQL (Starter / Neon / Supabase) and persistent disk or object storage.
+
+services:
+  - type: web
+    name: aazhi-ai-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: ENVIRONMENT
+        value: production
+      - key: REQUIRE_POSTGRES
+        value: "true"
+      - key: FIREBASE_PROJECT_ID
+        value: ai-doc-c5de0
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: UPLOAD_DIR
+        value: ./uploads
+      - key: CHROMA_DIR
+        value: ./chroma_db
+      - key: CORS_ORIGINS
+        value: https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.vercel.app,http://localhost:3000
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false

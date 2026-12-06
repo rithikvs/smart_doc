@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from pathlib import Path
 import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
@@ -308,6 +309,14 @@ def chat(
             user_id=current_user.id,
             history=history_for_rag,
             document_id=target_doc.id if target_doc else None,
+            attachment_object_key=target_doc.object_key if target_doc else None,
+            attachment_path=(
+                Path(target_doc.storage_path)
+                if (target_doc and target_doc.storage_path and not target_doc.object_key)
+                else None
+            ),
+            attachment_filename=target_doc.filename if target_doc else None,
+            attachment_content_type=target_doc.content_type if target_doc else None,
         )
         duration_str = f"{(time.perf_counter() - start):.1f}s"
 

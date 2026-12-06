@@ -25,6 +25,8 @@ chroma_db/
 **/chroma_db/
 *.sqlite3
 *.db
+backups/
+**/backups/
 
 # Firebase Admin Service Account Key Files
 *firebase-adminsdk*.json
@@ -55,3 +57,4 @@ Thumbs.db
 *.swp
 *.swo
 *~
+.neon

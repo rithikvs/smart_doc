@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     String,
@@ -13,7 +14,9 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
+from pgvector.sqlalchemy import Vector
 
+from app.core.config import settings
 from app.db.database import Base
 
 
@@ -47,14 +50,56 @@ class Document(Base):
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     filename = Column(String(512), nullable=False)
     storage_path = Column(Text, nullable=False)
+    object_key = Column(Text, nullable=True)
+    storage_bucket = Column(String(128), nullable=True)
     file_size = Column(BigInteger, nullable=True)
     content_type = Column(String(128), nullable=True)
     total_pages = Column(Integer, nullable=True)
+    document_type = Column(String(16), default="pdf", nullable=False)
     status = Column(String(32), default="Ready", nullable=False)
+    extraction_status = Column(String(32), default="completed", nullable=False)
+    indexing_status = Column(String(32), default="completed", nullable=False)
+    processing_error = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     owner = relationship("User", back_populates="documents")
     conversations = relationship("Conversation", back_populates="document")
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
+
+
+EmbeddingType = Vector(384) if settings.is_postgres else JSON
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        Index("ix_document_chunks_user_doc", "user_id", "document_id"),
+    )
+
+    id = Column(String(64), primary_key=True)
+    document_id = Column(
+        String(36),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    firebase_uid = Column(String(128), nullable=False, index=True)
+    filename = Column(String(512), nullable=False)
+    chunk_index = Column(Integer, nullable=False)
+    page_number = Column(Integer, nullable=False, default=1)
+    total_pages = Column(Integer, nullable=False, default=1)
+    content = Column(Text, nullable=False)
+    embedding = Column(EmbeddingType, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    document = relationship("Document", back_populates="chunks")
 
 
 class Conversation(Base):

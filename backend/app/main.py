@@ -9,6 +9,7 @@ from app.core.logging import setup_logging
 from app.core.auth import init_firebase
 from app.db.database import init_db
 from app.api import auth, chat, documents, health
+from app.services.storage_service import storage_service
 
 logger = setup_logging(settings.LOG_LEVEL)
 
@@ -17,17 +18,25 @@ logger = setup_logging(settings.LOG_LEVEL)
 async def lifespan(_app: FastAPI):
     init_db()
     init_firebase()
+    if storage_service.is_configured():
+        try:
+            storage_service.ensure_cors_policy()
+            logger.info("Neon Object Storage bucket (%s) CORS verified.", storage_service.bucket)
+        except Exception as exc:
+            logger.warning("Neon Object Storage CORS sync warning: %s", exc)
     yield
 
 
 app = FastAPI(title=settings.APP_TITLE, version=settings.APP_VERSION, lifespan=lifespan)
 
 cors_origins = settings.cors_origins
+cors_origin_regex = settings.cors_origin_regex
 allow_credentials = cors_origins != ["*"]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
+    allow_origin_regex=cors_origin_regex,
     allow_credentials=allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],

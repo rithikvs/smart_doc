@@ -5,23 +5,30 @@ from dotenv import load_dotenv
 
 # Resolve backend root directory (backend/app/core/config.py -> backend/)
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+PROJECT_ROOT_DIR = BACKEND_DIR.parent
 
-# Load .env before initializing any services
-for env_candidate in (BACKEND_DIR / ".env", Path(".env"), Path("backend/.env")):
+# Load backend/.env plus root .env.local / .env (pulled by `neon deploy` / `neon env pull`)
+# Real environment variables and earlier entries win (override=False).
+for env_candidate in (
+    BACKEND_DIR / ".env",
+    PROJECT_ROOT_DIR / ".env.local",
+    PROJECT_ROOT_DIR / ".env",
+    Path(".env.local"),
+    Path(".env"),
+):
     if env_candidate.exists():
-        load_dotenv(env_candidate)
-        break
+        load_dotenv(env_candidate, override=False)
 
 
 def is_production_env() -> bool:
-    """Detect whether the backend is running in Railway or explicit production mode."""
-    railway_markers = (
-        "RAILWAY_ENVIRONMENT",
-        "RAILWAY_PROJECT_ID",
-        "RAILWAY_SERVICE_ID",
-        "RAILWAY_PUBLIC_DOMAIN",
+    """Detect whether the backend is running on Render or explicit production mode."""
+    render_markers = (
+        "RENDER",
+        "RENDER_SERVICE_ID",
+        "RENDER_EXTERNAL_URL",
+        "RENDER_INSTANCE_ID",
     )
-    if any(os.getenv(k) for k in railway_markers):
+    if any(os.getenv(k) for k in render_markers):
         return True
     if os.getenv("ENVIRONMENT", "").strip().lower() == "production":
         return True
@@ -30,16 +37,21 @@ def is_production_env() -> bool:
     return False
 
 
-def _resolve_database_url() -> str:
-    raw = os.getenv("DATABASE_URL", "").strip()
+def _normalize_postgres_url(raw: str) -> str:
+    raw = (raw or "").strip()
     if raw.startswith("postgres://"):
         raw = raw.replace("postgres://", "postgresql://", 1)
+    return raw
+
+
+def _resolve_database_url() -> str:
+    raw = _normalize_postgres_url(os.getenv("DATABASE_URL", ""))
 
     if is_production_env():
         if not raw or not raw.startswith("postgresql://"):
             raise RuntimeError(
-                "PostgreSQL DATABASE_URL is required in production/Railway. "
-                "Attach a Railway PostgreSQL database and set DATABASE_URL=${{Postgres.DATABASE_URL}}. "
+                "PostgreSQL DATABASE_URL is required in production/Render. "
+                "Configure DATABASE_URL with your Neon PostgreSQL connection string. "
                 "Refusing to fall back to temporary SQLite storage."
             )
         return raw
@@ -49,6 +61,11 @@ def _resolve_database_url() -> str:
 
     # Local development fallback when Postgres DATABASE_URL is unset
     return f"sqlite:///{(BACKEND_DIR / 'smartdoc_local.db').as_posix()}"
+
+
+def _resolve_unpooled_database_url() -> str | None:
+    raw = _normalize_postgres_url(os.getenv("DATABASE_URL_UNPOOLED", ""))
+    return raw or None
 
 
 class Settings:
@@ -63,8 +80,9 @@ class Settings:
     PORT: int = int(os.getenv("PORT", "8000"))
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
 
-    # Database (PostgreSQL mandatory in Railway/Production; optional SQLite fallback locally)
+    # Database (PostgreSQL mandatory on Render/Production; optional SQLite fallback locally)
     DATABASE_URL: str = _resolve_database_url()
+    DATABASE_URL_UNPOOLED: str | None = _resolve_unpooled_database_url()
 
     # Firebase Admin Configuration
     FIREBASE_PROJECT_ID: str = os.getenv("FIREBASE_PROJECT_ID", "ai-doc-c5de0").strip() or "ai-doc-c5de0"
@@ -78,17 +96,29 @@ class Settings:
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     OPENAI_API_KEY: str | None = os.getenv("OPENAI_API_KEY") or None
 
-    # Persistent Storage Paths (override to /data/uploads and /data/chroma_db on Railway)
+    # Neon Object Storage (S3-compatible, SigV4 + path-style addressing)
+    AWS_ENDPOINT_URL_S3: str | None = os.getenv("AWS_ENDPOINT_URL_S3") or None
+    AWS_REGION: str = os.getenv("AWS_REGION", "us-east-2").strip() or "us-east-2"
+    AWS_ACCESS_KEY_ID: str | None = os.getenv("AWS_ACCESS_KEY_ID") or None
+    AWS_SECRET_ACCESS_KEY: str | None = os.getenv("AWS_SECRET_ACCESS_KEY") or None
+    NEON_STORAGE_BUCKET: str = os.getenv("NEON_STORAGE_BUCKET", "aazhi-user-files").strip() or "aazhi-user-files"
+    PRESIGNED_URL_TTL_SECONDS: int = int(os.getenv("PRESIGNED_URL_TTL_SECONDS", "300"))
+
+    # Storage Paths (fallback / derived temp workspace)
     UPLOAD_DIR: Path = Path(os.getenv("UPLOAD_DIR", str(BACKEND_DIR / "uploads")))
     CHROMA_DIR: Path = Path(os.getenv("CHROMA_DIR", str(BACKEND_DIR / "chroma_db")))
 
-    # File constraints
-    ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx"}
+    # File constraints (configurable limits)
+    MAX_IMAGE_SIZE_BYTES: int = int(os.getenv("MAX_IMAGE_SIZE_MB", "20")) * 1024 * 1024
+    MAX_PDF_SIZE_BYTES: int = int(os.getenv("MAX_PDF_SIZE_MB", "25")) * 1024 * 1024
+    IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+    PDF_EXTENSIONS = {".pdf"}
+    ALLOWED_EXTENSIONS = PDF_EXTENSIONS | IMAGE_EXTENSIONS
 
     # CORS Origins (comma-separated in production)
     CORS_ORIGINS_RAW: str = os.getenv(
         "CORS_ORIGINS",
-        "https://smart-doc-hl9y.vercel.app,http://localhost:3000,http://127.0.0.1:3000",
+        "https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.vercel.app,http://localhost:3000,http://127.0.0.1:3000",
     )
 
     @property
@@ -97,6 +127,17 @@ class Settings:
         if not raw or raw == "*":
             return ["*"]
         return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+    @property
+    def cors_origin_regex(self) -> str | None:
+        if "*" in self.cors_origins or self.IS_PRODUCTION:
+            return None
+        return (
+            r"^("
+            r"https?://(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?"
+            r"|https://smart-doc(-[a-z0-9-]+)?\.vercel\.app"
+            r")$"
+        )
 
     @property
     def is_postgres(self) -> bool:

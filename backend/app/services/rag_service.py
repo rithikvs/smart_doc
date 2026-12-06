@@ -1,9 +1,15 @@
+from pathlib import Path
 import re
-import time
+from typing import Dict, List, Optional, Tuple
+
 import google.generativeai as genai
-from typing import List, Tuple, Dict, Optional
+
 from app.core.config import settings
+from app.db.database import SessionLocal
+from app.models.db_models import DocumentChunk
 from app.services.document_processor import get_document_processor
+from app.services.storage_service import storage_service
+from app.utils.file_utils import detect_media_type, is_image_file
 
 
 class RAGService:
@@ -31,28 +37,32 @@ class RAGService:
             self._processor = get_document_processor()
         return self._processor
 
-    def generate_response(self, query: str, context_chunks: List[str], history: List[Dict[str, str]] = []) -> str:
-        """Generate response using History + Document Context."""
+    def generate_response(
+        self,
+        query: str,
+        context_chunks: List[str],
+        history: List[Dict[str, str]] = [],
+        image_part: Optional[Dict[str, object]] = None,
+    ) -> str:
+        """Generate grounded response using conversation history, pgvector chunks, and optional Gemini Vision image."""
         context_str = "\n\n---\n\n".join(context_chunks) if context_chunks else "No relevant document section found."
 
         chat_history_str = ""
         recent_history = history[-6:-1] if len(history) > 1 else []
 
         for msg in recent_history:
-            role = "User" if msg['role'] == 'user' else "AI"
+            role = "User" if msg["role"] == "user" else "AI"
             chat_history_str += f"{role}: {msg['content']}\n"
 
-        system_instruction = """You are a Document Analysis AI. Your primary mission is to answer questions based on the provided document.
+        system_instruction = """You are Aazhi AI, a precise Document & Image Analysis Assistant.
 
 [STRICT RULES]
-1. **PRIORITY**: You MUST look for the answer in the [Document Content] first. Search thoroughly through all provided document chunks.
-2. **SOURCE TRUTH**: For specific fact-checking, use ONLY the document. Extract information directly from the document content.
-3. **PAGE CITATIONS**: You MUST cite the source page for every piece of information or fact you provide using the format `(Page X/Y)` or `(Page X)` or `(X/Y)` (e.g., `(Page 2/3)` or `(Page 2)`), referencing the page headers in the provided document chunks.
-4. **CREATIVE TASKS**: If the user asks for summaries, quizzes, or lists (e.g. "10 questions"), you may EXTRAPOLATE from the provided content to generate full results, as long as they are relevant to the document topics. However, when answering those questions, you MUST base your answers on the document content provided and include page citations.
-5. **LANGUAGE**: You MUST ALWAYS respond in ENGLISH, regardless of the language of the user's question. If the document is in a different language, translate the relevant information to English. Never respond in Turkish or any other language - always use English.
-6. **FALLBACK**: Only if the document is completely silent on the topic after thorough searching, you may use your general knowledge, but you MUST clearly state "This information is not found in the uploaded document. Based on general knowledge: [answer]"
-7. **IMPORTANT**: When the user asks "what does the PDF say?" or "what about is pdf", they are asking about the CONTENT of the uploaded document, NOT about PDFs as a file format. Always answer based on the document content provided.
-8. **ANSWER ACCURACY**: Quote or reference specific facts with page citations. If you cannot find the answer in the provided document chunks, state clearly: "I could not find a direct answer to this question in the uploaded document." Do not make up answers."""
+1. **GROUNDING**: Base answers strictly on the provided [Document Content] and any attached image. Do NOT fabricate numbers, text, or details that are not visible or present. If an image region or text is blurry or ambiguous, explicitly state what is uncertain.
+2. **CITATIONS**: Include source citations `(Page X/Y)` or `(Filename, Page X/Y)` when citing facts from document chunks.
+3. **TABLES & STRUCTURED DATA**: When asked to extract tables or invoice figures (such as total amounts), format tables cleanly in Markdown and cite exact values.
+4. **COMPARISONS**: When comparing multiple documents, distinguish facts clearly by filename.
+5. **LANGUAGE**: Respond clearly in ENGLISH unless the user explicitly requests another language's verbatim quote.
+6. **HONEST FALLBACK**: If the answer is not in the uploaded files, state clearly: "I could not find that information in the uploaded document(s)." Only append general knowledge if clearly labeled."""
 
         user_prompt = f"""[Conversation History]
 {chat_history_str}
@@ -63,17 +73,8 @@ class RAGService:
 [Current User Question]
 {query}
 
-**IMPORTANT INSTRUCTIONS:**
-- You MUST answer based on the [Document Content] provided above
-- You MUST include exact page citations (e.g., (Page 1/3) or (1/3)) referencing where in the document each fact was found
-- Search through all the document chunks carefully to find relevant information
-- Quote specific information from the document when possible
-- If information is not in the document, clearly state that
-- Always respond in ENGLISH only
+Answer clearly and concisely based strictly on the provided content (with page citations where available):"""
 
-Answer:"""
-
-        # 1. Gemini
         if self.gemini_model:
             candidate_models = [
                 self.model_name,
@@ -89,30 +90,28 @@ Answer:"""
                     models_to_try.append(m)
 
             full_prompt = f"{system_instruction}\n\n{user_prompt}"
+            payload = [full_prompt, image_part] if image_part else full_prompt
             for m_name in models_to_try:
                 try:
                     m_instance = genai.GenerativeModel(m_name)
                     response = m_instance.generate_content(
-                        full_prompt,
-                        generation_config=genai.types.GenerationConfig(
-                            temperature=0.7,
-                        ),
-                        request_options={"timeout": 20},
+                        payload,
+                        generation_config=genai.types.GenerationConfig(temperature=0.4),
+                        request_options={"timeout": 25},
                     )
                     if response and response.text:
                         return response.text
-                except Exception as e:
-                    print(f"Gemini model {m_name} call failed: {e}")
+                except Exception as exc:
+                    print(f"Gemini model {m_name} call failed: {exc}")
                     continue
 
             if context_chunks:
                 return (
-                    "⚠️ **Notice: Gemini API Free-Tier Rate Limit Reached**.\n\n"
-                    "**Direct Document Information & Citations:**\n\n" + "\n\n---\n\n".join(context_chunks[:2])
+                    "⚠️ **Notice: Gemini API Free-Tier Rate Limit Reached.**\n\n"
+                    "**Direct Document Information & Citations:**\n\n" + "\n\n---\n\n".join(context_chunks[:3])
                 )
             return "⚠️ Gemini API rate limit reached. Please wait a moment and try again."
 
-        # 2. OpenAI Fallback
         processor = self.document_processor
         if processor.openai_client:
             try:
@@ -120,17 +119,104 @@ Answer:"""
                 response = processor.openai_client.chat.completions.create(
                     model="gpt-3.5-turbo",
                     messages=[{"role": "user", "content": full_prompt}],
-                    temperature=0.7
+                    temperature=0.5,
                 )
                 return response.choices[0].message.content
-            except Exception as e:
-                print(f"OpenAI Error: {e}")
+            except Exception as exc:
+                print(f"OpenAI Error: {exc}")
 
-        # 3. No Brain Fallback
         if not context_chunks:
             return "I am in Offline Mode (No AI Key). I can only search specific terms, not chat."
 
-        return "Offline Mode - Search Results:\n" + "\n".join(context_chunks[:2])
+        return "Offline Mode - Search Results:\n" + "\n".join(context_chunks[:3])
+
+    def _fetch_page_chunks(self, user_id: str, target_page: int, document_id: Optional[str]) -> List[str]:
+        if settings.is_postgres:
+            db = SessionLocal()
+            try:
+                q = db.query(DocumentChunk.content).filter(
+                    DocumentChunk.user_id == user_id,
+                    DocumentChunk.page_number == target_page,
+                )
+                if document_id:
+                    q = q.filter(DocumentChunk.document_id == document_id)
+                rows = q.order_by(DocumentChunk.chunk_index.asc()).all()
+                if rows:
+                    return [r[0] for r in rows]
+            finally:
+                db.close()
+
+        processor = self.document_processor
+        if processor.collection is not None:
+            try:
+                conditions = [{"user_id": {"$eq": user_id}}, {"page_number": {"$eq": target_page}}]
+                if document_id:
+                    conditions.append({"document_id": {"$eq": document_id}})
+                page_res = processor.collection.get(where={"$and": conditions})
+                if page_res and page_res.get("documents"):
+                    return list(page_res["documents"])
+            except Exception:
+                pass
+        return []
+
+    def _fetch_raw_user_chunks(self, user_id: str, document_id: Optional[str], limit: int = 10) -> List[str]:
+        if settings.is_postgres:
+            db = SessionLocal()
+            try:
+                q = db.query(DocumentChunk.content).filter(DocumentChunk.user_id == user_id)
+                if document_id:
+                    q = q.filter(DocumentChunk.document_id == document_id)
+                rows = q.order_by(DocumentChunk.created_at.desc(), DocumentChunk.chunk_index.asc()).limit(limit).all()
+                if rows:
+                    return [r[0] for r in rows]
+            finally:
+                db.close()
+
+        processor = self.document_processor
+        if processor.collection is not None:
+            try:
+                where_filter = (
+                    {"$and": [{"user_id": {"$eq": user_id}}, {"document_id": {"$eq": document_id}}]}
+                    if document_id
+                    else {"user_id": {"$eq": user_id}}
+                )
+                all_results = processor.collection.get(where=where_filter)
+                if all_results and all_results.get("documents"):
+                    return list(all_results["documents"][:limit])
+            except Exception:
+                pass
+        return []
+
+    def _load_image_part(
+        self,
+        attachment_object_key: Optional[str],
+        attachment_path: Optional[Path],
+        attachment_filename: Optional[str],
+        attachment_content_type: Optional[str],
+    ) -> Optional[Dict[str, object]]:
+        if not attachment_filename or not is_image_file(attachment_filename):
+            return None
+
+        raw_bytes: Optional[bytes] = None
+        if attachment_object_key and storage_service.is_configured():
+            try:
+                raw_bytes = storage_service.get_object_bytes(attachment_object_key)
+            except Exception as exc:
+                print(f"Neon Object Storage image fetch warning: {exc}")
+
+        if raw_bytes is None and attachment_path and Path(attachment_path).exists():
+            try:
+                raw_bytes = Path(attachment_path).read_bytes()
+            except Exception as exc:
+                print(f"Local image read warning: {exc}")
+
+        if not raw_bytes:
+            return None
+
+        mime = attachment_content_type or detect_media_type(
+            Path(attachment_filename), attachment_filename
+        )
+        return {"mime_type": mime, "data": raw_bytes}
 
     def query(
         self,
@@ -138,24 +224,31 @@ Answer:"""
         user_id: str,
         history: List[Dict[str, str]] = [],
         document_id: Optional[str] = None,
+        attachment_object_key: Optional[str] = None,
+        attachment_path: Optional[Path] = None,
+        attachment_filename: Optional[str] = None,
+        attachment_content_type: Optional[str] = None,
     ) -> Tuple[str, List[str]]:
-        """User-scoped RAG Query Handler."""
+        """User-scoped RAG Query Handler (Neon pgvector + Neon Object Storage Vision)."""
         processor = self.document_processor
         search_query_lower = user_query.lower()
 
-        if any(phrase in search_query_lower for phrase in [
-            "what does the pdf say",
-            "what about is pdf",
-            "what is in the pdf",
-            "pdf say",
-            "document say",
-        ]):
+        if any(
+            phrase in search_query_lower
+            for phrase in (
+                "what does the pdf say",
+                "what about is pdf",
+                "what is in the pdf",
+                "pdf say",
+                "document say",
+            )
+        ):
             search_query = "content information text"
         else:
             search_query = user_query
 
-        broad_keywords = ['summary', 'summarize', 'overview', 'questions', 'quiz', 'list', 'create', 'generate', 'answer']
-        question_keywords = ['what', 'how', 'why', 'when', 'where', 'who', 'explain', 'describe', 'tell']
+        broad_keywords = ("summary", "summarize", "overview", "compare", "table", "invoice", "questions", "quiz", "list")
+        question_keywords = ("what", "how", "why", "when", "where", "who", "explain", "describe", "tell", "extract")
 
         if any(k in search_query_lower for k in broad_keywords):
             limit = 15
@@ -171,76 +264,33 @@ Answer:"""
             document_id=document_id,
         )
 
-        context_chunks = []
+        context_chunks: List[str] = []
         if results:
             context_chunks = [doc for doc, dist in results if dist < 1.5]
-            if len(context_chunks) < 3 and results:
-                context_chunks = [doc for doc, dist in results[:limit]]
+            if len(context_chunks) < 3:
+                context_chunks = [doc for doc, _ in results[:limit]]
 
-        # Page-specific override (always scoped to user_id)
-        page_match = re.search(r'\bpage\s+(\d+)\b', search_query_lower)
+        # Page-specific override (strictly scoped to user_id)
+        page_match = re.search(r"\bpage\s+(\d+)\b", search_query_lower)
         if page_match:
             target_page = int(page_match.group(1))
-            try:
-                conditions = [
-                    {"user_id": {"$eq": user_id}},
-                    {"page_number": {"$eq": target_page}},
-                ]
-                if document_id:
-                    conditions.append({"document_id": {"$eq": document_id}})
-                page_res = processor.collection.get(where={"$and": conditions})
-                if page_res and page_res.get('documents'):
-                    context_chunks = page_res['documents'] + context_chunks
-            except Exception:
-                if document_id and hasattr(processor, '_document_pages') and document_id in processor._document_pages:
-                    for p_num, p_text in processor._document_pages[document_id]:
-                        if p_num == target_page:
-                            total_p = len(processor._document_pages[document_id])
-                            context_chunks = [f"[Page {p_num}/{total_p}]\n{p_text}"] + context_chunks
-                            break
+            page_chunks = self._fetch_page_chunks(user_id, target_page, document_id)
+            if page_chunks:
+                merged = page_chunks + [c for c in context_chunks if c not in page_chunks]
+                context_chunks = merged[:limit]
 
-        # Keyword fallback (scoped to user_id)
         if not context_chunks:
-            words = [
-                w for w in search_query_lower.split()
-                if len(w) > 3 and w not in [
-                    'what', 'does', 'the', 'pdf', 'say', 'about', 'is', 'are', 'can', 'you', 'this', 'that', 'these', 'those'
-                ]
-            ]
-            if words:
-                fallback_query = " ".join(words[:5])
-                fallback_results = processor.search_documents(
-                    fallback_query,
-                    user_id=user_id,
-                    n_results=8,
-                    document_id=document_id,
-                )
-                if fallback_results:
-                    context_chunks = [doc for doc, dist in fallback_results if dist < 1.5]
-                    if not context_chunks and fallback_results:
-                        context_chunks = [doc for doc, dist in fallback_results[:5]]
+            context_chunks = self._fetch_raw_user_chunks(user_id, document_id, limit=10)
 
-        # User-scoped raw collection fallback (never queries without user_id)
-        if not context_chunks:
-            try:
-                if document_id:
-                    where_filter = {
-                        "$and": [
-                            {"user_id": {"$eq": user_id}},
-                            {"document_id": {"$eq": document_id}},
-                        ]
-                    }
-                else:
-                    where_filter = {"user_id": {"$eq": user_id}}
+        image_part = self._load_image_part(
+            attachment_object_key=attachment_object_key,
+            attachment_path=attachment_path,
+            attachment_filename=attachment_filename,
+            attachment_content_type=attachment_content_type,
+        )
 
-                all_results = processor.collection.get(where=where_filter)
-                if all_results and all_results.get('documents'):
-                    context_chunks = all_results['documents'][:10]
-            except Exception as e:
-                print(f"Fallback search error: {e}")
-
-        response = self.generate_response(user_query, context_chunks, history)
-        sources = ["Document"] if context_chunks else ["General Knowledge"]
+        response = self.generate_response(user_query, context_chunks, history, image_part=image_part)
+        sources = ["Document"] if (context_chunks or image_part) else ["General Knowledge"]
         return response, sources
 
 
