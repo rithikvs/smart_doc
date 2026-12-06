@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { FileText, Lightbulb, Sparkles, FileSearch, ArrowUpRight } from 'lucide-react';
+import { FileText, Lightbulb, Sparkles, FileSearch, ArrowUpRight, Plus, Upload } from 'lucide-react';
 import { AIOrb } from './AIOrb';
 
 const SUGGESTIONS = [
@@ -34,21 +34,65 @@ const SUGGESTIONS = [
   },
 ];
 
-export function WelcomeScreen({ orbState = 'idle', activeDocument, onSelectSuggestion }) {
+export function WelcomeScreen({
+  orbState = 'idle',
+  activeDocument,
+  onSelectSuggestion,
+  onNewChat,
+  onUploadClick,
+}) {
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, []);
+
   return (
-    <div className="chat-scroll-area" style={{ display: 'flex' }}>
+    <div ref={scrollRef} className="chat-scroll-area welcome-scroll-container">
       <motion.div
         className="welcome-view"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
       >
-        <AIOrb state={orbState} size="lg" />
+        <motion.div
+          className="welcome-orb-stage"
+          initial={{ opacity: 0, scale: 0.88 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <span className="welcome-orb-halo" aria-hidden="true" />
+          <AIOrb state={orbState} size="lg" />
+        </motion.div>
 
         <h1 className="welcome-title">Your documents. Now intelligent.</h1>
         <p className="welcome-subtitle">
-          Upload, explore and understand your documents with AI-powered conversations.
+          Upload PDFs or images (JPG, PNG, WEBP) to store privately in the cloud and analyze with AI.
         </p>
+
+        <div className="welcome-quick-actions">
+          <motion.button
+            type="button"
+            className="btn btn-primary welcome-action-btn welcome-upload-cta"
+            whileTap={{ scale: 0.97 }}
+            onClick={onUploadClick}
+            title="Upload PDF or Image"
+          >
+            <Upload size={16} />
+            <span>Upload File</span>
+          </motion.button>
+          <motion.button
+            type="button"
+            className="btn btn-secondary welcome-action-btn welcome-newchat-cta"
+            whileTap={{ scale: 0.97 }}
+            onClick={onNewChat}
+          >
+            <Plus size={16} />
+            <span>New Chat</span>
+          </motion.button>
+        </div>
 
         <div className="suggestion-grid">
           {SUGGESTIONS.map((item, idx) => {

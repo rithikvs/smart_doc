@@ -1,7 +1,46 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FileText, Trash2 } from 'lucide-react';
+import { FileText, Image as ImageIcon, Pencil, Download, Trash2 } from 'lucide-react';
 import { Tooltip } from '../ui/Tooltip';
+import { documentService } from '../../services/documentService';
+import { isImageFilename } from '../../utils/formatters';
+
+function ImageThumb({ doc }) {
+  const [thumbUrl, setThumbUrl] = useState(doc.fileUrl || null);
+
+  useEffect(() => {
+    if (doc.fileUrl) {
+      setThumbUrl(doc.fileUrl);
+      return undefined;
+    }
+    const ref = doc.document_id || doc.filename;
+    if (!ref) return undefined;
+
+    let cancelled = false;
+    let created = null;
+    documentService
+      .fetchDocumentBlobUrl(ref)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        created = url;
+        setThumbUrl(url);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [doc.document_id, doc.filename, doc.fileUrl]);
+
+  if (!thumbUrl) {
+    return <ImageIcon size={14} className="nav-item-icon" />;
+  }
+  return <img src={thumbUrl} alt="" className="doc-thumb" />;
+}
 
 export function DocumentList({
   documents,
@@ -9,9 +48,26 @@ export function DocumentList({
   collapsed,
   isProcessingFilename,
   onSelectDocument,
+  onRenameDocument,
+  onDownloadDocument,
   onRequestDeleteDocument,
   onRequestClearAll,
 }) {
+  const [editingDocId, setEditingDocId] = useState(null);
+  const [editingName, setEditingName] = useState('');
+
+  const startRename = (doc) => {
+    setEditingDocId(doc.document_id || doc.filename);
+    setEditingName(doc.filename);
+  };
+
+  const commitRename = async (doc) => {
+    const trimmed = editingName.trim();
+    setEditingDocId(null);
+    if (!trimmed || trimmed === doc.filename) return;
+    await onRenameDocument?.(doc.document_id || doc.filename, trimmed);
+  };
+
   return (
     <div>
       {!collapsed && (
@@ -41,30 +97,44 @@ export function DocumentList({
         ) : (
           <AnimatePresence initial={false}>
             {documents.map((doc) => {
-              const isActive = activeDocument?.filename === doc.filename;
-              const isProcessing = isProcessingFilename === doc.filename;
+              const docKey = doc.document_id || doc.filename;
+              const isActive =
+                activeDocument?.document_id
+                  ? activeDocument.document_id === doc.document_id
+                  : activeDocument?.filename === doc.filename;
+              const isImage = doc.document_type === 'image' || isImageFilename(doc.filename);
+              const isProcessing = isProcessingFilename === doc.filename || doc.status === 'Processing';
+              const isFailed = doc.status === 'Failed' || doc.status === 'Missing File';
               const isUnindexed = doc.status === 'Unindexed' || !doc.document_id;
-              const statusClass = isProcessing ? 'processing' : isUnindexed ? 'unindexed' : 'ready';
+              const statusClass = isProcessing
+                ? 'processing'
+                : isFailed || isUnindexed
+                  ? 'unindexed'
+                  : 'ready';
               const statusLabel = isProcessing
-                ? 'Indexing...'
-                : isUnindexed
-                  ? 'Unindexed (re-upload to scope RAG)'
-                  : 'Indexed & Ready';
+                ? 'Processing & indexing...'
+                : isFailed
+                  ? doc.processing_error || doc.status
+                  : isUnindexed
+                    ? 'Unindexed (re-upload to scope RAG)'
+                    : 'Ready for AI Chat';
+
+              const isEditing = editingDocId === docKey;
 
               const itemNode = (
                 <motion.div
-                  key={doc.filename}
+                  key={docKey}
                   layout
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -12, height: 0, marginBottom: 0 }}
                   transition={{ duration: 0.2 }}
                   className={`nav-item ${isActive ? 'active' : ''}`}
-                  onClick={() => onSelectDocument(doc)}
+                  onClick={() => !isEditing && onSelectDocument(doc)}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (!isEditing && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
                       onSelectDocument(doc);
                     }
@@ -84,25 +154,74 @@ export function DocumentList({
                   {isActive && <div className="nav-item-active-bar" />}
 
                   <div className="nav-item-content" style={collapsed ? { justifyContent: 'center' } : undefined}>
-                    <FileText size={14} className="nav-item-icon" />
+                    {isImage ? <ImageThumb doc={doc} /> : <FileText size={14} className="nav-item-icon" />}
                     {!collapsed && (
                       <div className="nav-item-meta">
-                        <span className="nav-item-title">{doc.filename}</span>
-                        <span className="nav-item-sub">
-                          {doc.upload_date}
-                          {doc.total_pages ? ` · ${doc.total_pages}p` : ''}
-                        </span>
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            className="nav-item-rename-input"
+                            value={editingName}
+                            autoFocus
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setEditingName(e.target.value)}
+                            onBlur={() => commitRename(doc)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === 'Enter') commitRename(doc);
+                              if (e.key === 'Escape') setEditingDocId(null);
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <span className="nav-item-title">{doc.filename}</span>
+                            <span className="nav-item-sub">
+                              {doc.upload_date}
+                              {doc.total_pages && !isImage ? ` · ${doc.total_pages}p` : ''}
+                              {isImage ? ' · Image' : ''}
+                            </span>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  {!collapsed && (
+                  {!collapsed && !isEditing && (
                     <div className="nav-item-actions">
                       <span className={`status-dot ${statusClass}`} title={statusLabel} aria-label={statusLabel} />
+                      {onRenameDocument && (
+                        <button
+                          type="button"
+                          className="nav-item-edit"
+                          aria-label={`Rename ${doc.filename}`}
+                          title="Rename"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startRename(doc);
+                          }}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                      {onDownloadDocument && (
+                        <button
+                          type="button"
+                          className="nav-item-edit"
+                          aria-label={`Download ${doc.filename}`}
+                          title="Download original"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDownloadDocument(doc.document_id || doc.filename, doc.filename);
+                          }}
+                        >
+                          <Download size={12} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="nav-item-delete"
                         aria-label={`Delete ${doc.filename}`}
+                        title="Delete"
                         onClick={(e) => {
                           e.stopPropagation();
                           onRequestDeleteDocument(doc.filename);
@@ -117,11 +236,12 @@ export function DocumentList({
 
               if (collapsed) {
                 return (
-                  <Tooltip key={doc.filename} content={doc.filename} side="right">
+                  <Tooltip key={docKey} content={doc.filename} side="right">
                     {itemNode}
                   </Tooltip>
                 );
               }
+
               return itemNode;
             })}
           </AnimatePresence>

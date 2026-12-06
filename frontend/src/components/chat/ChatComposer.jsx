@@ -1,7 +1,8 @@
 import React, { useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Paperclip, Send, X, FileText, AlertTriangle, Loader2 } from 'lucide-react';
+import { Paperclip, Send, X, FileText, Image as ImageIcon, AlertTriangle, Loader2 } from 'lucide-react';
 import { Tooltip } from '../ui/Tooltip';
+import { isImageFilename } from '../../utils/formatters';
 
 export function ChatComposer({
   value,
@@ -31,6 +32,7 @@ export function ChatComposer({
   };
 
   const isUnindexed = Boolean(activeDocument && !activeDocument.document_id);
+  const isImage = activeDocument?.document_type === 'image' || isImageFilename(activeDocument?.filename || '');
 
   return (
     <motion.div
@@ -57,7 +59,7 @@ export function ChatComposer({
                     : `Scoped to ${activeDocument.filename}`
                 }
               >
-                {isUnindexed ? <AlertTriangle size={12} /> : <FileText size={12} />}
+                {isUnindexed ? <AlertTriangle size={12} /> : isImage ? <ImageIcon size={12} /> : <FileText size={12} />}
                 <span className="composer-doc-chip-name">
                   {isUnindexed
                     ? `${activeDocument.filename} (Unindexed)`
@@ -87,7 +89,7 @@ export function ChatComposer({
         </AnimatePresence>
 
         <div className="composer-input-row">
-          <Tooltip content="Attach PDF, DOC, or DOCX">
+          <Tooltip content="Upload PDF or image (JPG, PNG, WEBP)">
             <button
               type="button"
               className="icon-btn"

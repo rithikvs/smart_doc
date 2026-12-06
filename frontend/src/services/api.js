@@ -4,7 +4,7 @@ import { auth } from '../config/firebase';
 export const API_BASE_URL =
   process.env.REACT_APP_API_URL !== undefined
     ? process.env.REACT_APP_API_URL.replace(/\/+$/, '')
-    : 'https://smartdoc-production.up.railway.app';
+    : 'http://localhost:8000';
 
 const api = axios.create({
   baseURL: API_BASE_URL,

@@ -96,8 +96,9 @@ export function AppShell({
       e.preventDefault();
       dragCounterRef.current = 0;
       setIsDraggingFile(false);
-      const droppedFile = e.dataTransfer?.files?.[0];
-      if (droppedFile) docs.uploadFile(droppedFile);
+      if (e.dataTransfer?.files?.length) {
+        docs.uploadFiles(e.dataTransfer.files);
+      }
     };
 
     window.addEventListener('dragenter', handleDragEnter);
@@ -249,11 +250,13 @@ export function AppShell({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.doc,.docx"
+        multiple
+        accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
         style={{ display: 'none' }}
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) docs.uploadFile(file);
+          if (e.target.files?.length) {
+            docs.uploadFiles(e.target.files);
+          }
           e.target.value = '';
         }}
       />
@@ -271,6 +274,8 @@ export function AppShell({
         activeDocument={docs.activeDocument}
         isProcessingFilename={processingFilename}
         onSelectDocument={handleSelectDocument}
+        onRenameDocument={docs.renameDocument}
+        onDownloadDocument={docs.downloadDocument}
         onRequestDeleteDocument={requestDeleteDocument}
         onRequestClearAllDocs={requestClearAllDocuments}
         onUploadClick={triggerFileInput}
@@ -299,6 +304,8 @@ export function AppShell({
           activeDocument={docs.activeDocument}
           isProcessingFilename={processingFilename}
           onSelectDocument={handleSelectDocument}
+          onRenameDocument={docs.renameDocument}
+          onDownloadDocument={docs.downloadDocument}
           onRequestDeleteDocument={requestDeleteDocument}
           onRequestClearAllDocs={requestClearAllDocuments}
           onUploadClick={() => {
@@ -341,6 +348,7 @@ export function AppShell({
           onInputChange={setInputMessage}
           onSendMessage={handleSendMessage}
           onAttachClick={triggerFileInput}
+          onNewChat={chat.createNewChat}
           onClearDocumentScope={() => docs.setActiveDocument(null)}
           onCitationClick={handleCitationClick}
           onRegenerate={handleRegenerate}
@@ -378,6 +386,9 @@ export function AppShell({
           }}
           onMeasuredFitZoom={(computedPct) => setViewerZoom(computedPct)}
           onToggleFullscreen={() => setViewerFullscreen((f) => !f)}
+          onDownloadDocument={docs.downloadDocument}
+          onRenameDocument={docs.renameDocument}
+          onDeleteDocument={requestDeleteDocument}
           onClose={() => {
             setViewerFullscreen(false);
             setViewerOpen(false);
@@ -386,7 +397,12 @@ export function AppShell({
       </ResizablePanel>
 
       <UploadDropzone isDragging={isDraggingFile} />
-      <UploadProgress uploadState={docs.uploadState} onDismiss={docs.dismissUploadCard} />
+      <UploadProgress
+        uploadState={docs.uploadState}
+        onCancel={docs.cancelUpload}
+        onRetry={docs.retryUpload}
+        onDismiss={docs.dismissUploadCard}
+      />
 
       <CommandPalette
         isOpen={commandPaletteOpen}

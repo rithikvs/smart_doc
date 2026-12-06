@@ -29,10 +29,10 @@ export function UploadDropzone({ isDragging }) {
               <FileUp size={24} />
             </motion.div>
             <h2 style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-primary)' }}>
-              Drop your document here.
+              Drop PDF or images here.
             </h2>
             <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-              Supports PDF, DOC, and DOCX files for instant RAG indexing.
+              Supports multi-file upload for PDF (up to 25 MB) and JPG, JPEG, PNG, WEBP images (up to 20 MB).
             </p>
           </motion.div>
         </motion.div>

@@ -29,6 +29,8 @@ export function Sidebar({
   activeDocument,
   isProcessingFilename,
   onSelectDocument,
+  onRenameDocument,
+  onDownloadDocument,
   onRequestDeleteDocument,
   onRequestClearAllDocs,
   onUploadClick,
@@ -308,6 +310,8 @@ export function Sidebar({
           collapsed={collapsed && !isMobile}
           isProcessingFilename={isProcessingFilename}
           onSelectDocument={onSelectDocument}
+          onRenameDocument={onRenameDocument}
+          onDownloadDocument={onDownloadDocument}
           onRequestDeleteDocument={onRequestDeleteDocument}
           onRequestClearAll={onRequestClearAllDocs}
         />

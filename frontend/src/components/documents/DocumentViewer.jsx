@@ -1,9 +1,9 @@
 import React, { Suspense, useState, useEffect } from 'react';
-import { FileText, Download, AlertCircle } from 'lucide-react';
+import { FileText, AlertCircle } from 'lucide-react';
 import { ViewerToolbar } from './ViewerToolbar';
 import { Skeleton } from '../ui/Skeleton';
 import { documentService } from '../../services/documentService';
-import { formatFileSize, isPdfFilename, isWordFilename } from '../../utils/formatters';
+import { isImageFilename, isPdfFilename } from '../../utils/formatters';
 
 const LazyPDFViewer = React.lazy(() => import('./PDFViewer'));
 
@@ -23,6 +23,9 @@ export function DocumentViewer({
   onResetZoom,
   onMeasuredFitZoom,
   onToggleFullscreen,
+  onDownloadDocument,
+  onRenameDocument,
+  onDeleteDocument,
   onClose,
 }) {
   const [resolvedTotal, setResolvedTotal] = useState(totalPages || 0);
@@ -85,8 +88,8 @@ export function DocumentViewer({
   }, [document, docRef, directBlobUrl]);
 
   const filename = document?.filename || '';
-  const isPdf = isPdfFilename(filename);
-  const isWord = isWordFilename(filename);
+  const isPdf = document?.document_type === 'pdf' || isPdfFilename(filename);
+  const isImage = document?.document_type === 'image' || isImageFilename(filename);
   const fileUrl = fetchedBlobUrl;
 
   const handleTotalChange = (num) => {
@@ -99,6 +102,7 @@ export function DocumentViewer({
       <ViewerToolbar
         filename={filename}
         isPdf={isPdf}
+        isImage={isImage}
         currentPage={currentPage}
         totalPages={resolvedTotal}
         zoom={zoom}
@@ -113,6 +117,18 @@ export function DocumentViewer({
         onFitWidth={onFitWidth}
         onResetZoom={onResetZoom}
         onToggleFullscreen={onToggleFullscreen}
+        onDownload={document ? () => onDownloadDocument?.(docRef, filename) : undefined}
+        onRename={
+          document && onRenameDocument
+            ? () => {
+                const next = window.prompt('Rename document:', filename);
+                if (next && next.trim() && next.trim() !== filename) {
+                  onRenameDocument(docRef, next.trim());
+                }
+              }
+            : undefined
+        }
+        onDelete={document ? () => onDeleteDocument?.(filename) : undefined}
         onClose={onClose}
       />
 
@@ -121,7 +137,7 @@ export function DocumentViewer({
           <FileText size={38} style={{ marginBottom: 12, opacity: 0.45 }} />
           <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>No document selected</p>
           <p style={{ fontSize: 12.5, marginTop: 6, maxWidth: 280 }}>
-            Select a document from the sidebar or upload a new file to inspect it here.
+            Select a PDF or image from the sidebar, or upload new files to inspect them here.
           </p>
         </div>
       ) : fetchingFile ? (
@@ -158,25 +174,18 @@ export function DocumentViewer({
             onMeasuredFitZoom={onMeasuredFitZoom}
           />
         </Suspense>
-      ) : isWord ? (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center' }}>
-          <div style={{ width: 56, height: 56, borderRadius: 14, background: 'var(--accent-subtle)', border: '1px solid var(--accent-border)', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
-            <FileText size={26} />
-          </div>
-          <h3 style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>{filename}</h3>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', maxWidth: 310, lineHeight: 1.55 }}>
-            Word documents ({filename.split('.').pop().toUpperCase()}) are indexed for AI chat and
-            semantic search, but inline canvas preview is only supported for PDF files.
-          </p>
-          <div style={{ marginTop: 14, padding: '8px 14px', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
-            Size: {formatFileSize(document.size)} · Uploaded: {document.upload_date || 'Recent'}
-          </div>
-          {fileUrl && (
-            <a href={fileUrl} download={filename} className="btn btn-primary" style={{ marginTop: 18, textDecoration: 'none' }}>
-              <Download size={14} />
-              <span>Download Document</span>
-            </a>
-          )}
+      ) : isImage && fileUrl ? (
+        <div className="viewer-canvas-scroll viewer-image-stage">
+          <img
+            src={fileUrl}
+            alt={filename}
+            className="viewer-full-image"
+            style={
+              fitWidth
+                ? { maxWidth: '100%', height: 'auto' }
+                : { width: `${zoom}%`, maxWidth: 'none', height: 'auto' }
+            }
+          />
         </div>
       ) : (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center', color: 'var(--text-secondary)' }}>

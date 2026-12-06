@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   FileText,
+  Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
   ZoomIn,
@@ -11,6 +12,8 @@ import {
   RotateCcw,
   Download,
   ExternalLink,
+  Pencil,
+  Trash2,
   X,
   MoveHorizontal,
 } from 'lucide-react';
@@ -19,6 +22,7 @@ import { Tooltip } from '../ui/Tooltip';
 export function ViewerToolbar({
   filename,
   isPdf,
+  isImage,
   currentPage,
   totalPages,
   zoom,
@@ -33,6 +37,9 @@ export function ViewerToolbar({
   onFitWidth,
   onResetZoom,
   onToggleFullscreen,
+  onDownload,
+  onRename,
+  onDelete,
   onClose,
 }) {
   const [pageInput, setPageInput] = useState(String(currentPage));
@@ -52,9 +59,10 @@ export function ViewerToolbar({
     }
   };
 
+  const canZoom = isPdf || isImage;
+
   return (
     <div className="viewer-toolbar">
-      {/* Top / Primary Bar: Mobile Back-to-Chat + Filename + Quick Actions */}
       <div className="viewer-toolbar-top">
         <button
           type="button"
@@ -67,22 +75,27 @@ export function ViewerToolbar({
         </button>
 
         <div className="viewer-file-title">
-          <FileText size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+          {isImage ? (
+            <ImageIcon size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+          ) : (
+            <FileText size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+          )}
           <span className="viewer-filename" title={filename}>
             {filename || 'Document Preview'}
           </span>
         </div>
 
         <div className="viewer-mobile-quick-actions">
-          {fileUrl && (
-            <a
-              href={fileUrl}
-              download={filename}
+          {onDownload && filename && (
+            <button
+              type="button"
               className="icon-btn"
-              aria-label="Download document"
+              onClick={onDownload}
+              aria-label="Download original"
+              title="Download original"
             >
               <Download size={15} />
-            </a>
+            </button>
           )}
           {fileUrl && isPdf && (
             <a
@@ -98,7 +111,6 @@ export function ViewerToolbar({
         </div>
       </div>
 
-      {/* Controls Bar: Page Navigation, Zoom & Desktop Close */}
       <div className="viewer-controls">
         {isPdf && (
           <>
@@ -134,7 +146,11 @@ export function ViewerToolbar({
             </Tooltip>
 
             <div className="viewer-ctrl-divider" />
+          </>
+        )}
 
+        {canZoom && (
+          <>
             <Tooltip content="Zoom out">
               <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onZoomOut} disabled={zoom <= 50} aria-label="Zoom out">
                 <ZoomOut size={15} />
@@ -165,22 +181,36 @@ export function ViewerToolbar({
           </>
         )}
 
-        {fileUrl && (
-          <>
-            <Tooltip content="Download document">
-              <a href={fileUrl} download={filename} className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Download document">
-                <Download size={14} />
-              </a>
-            </Tooltip>
+        {onRename && filename && (
+          <Tooltip content="Rename file">
+            <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onRename} aria-label="Rename file">
+              <Pencil size={13} />
+            </button>
+          </Tooltip>
+        )}
 
-            {isPdf && (
-              <Tooltip content="Open in new tab">
-                <a href={`${fileUrl}#page=${currentPage}`} target="_blank" rel="noopener noreferrer" className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Open PDF in new tab">
-                  <ExternalLink size={14} />
-                </a>
-              </Tooltip>
-            )}
-          </>
+        {onDownload && filename && (
+          <Tooltip content="Download original">
+            <button type="button" className="icon-btn viewer-ctrl-btn viewer-desktop-only" onClick={onDownload} aria-label="Download original">
+              <Download size={14} />
+            </button>
+          </Tooltip>
+        )}
+
+        {fileUrl && isPdf && (
+          <Tooltip content="Open in new tab">
+            <a href={`${fileUrl}#page=${currentPage}`} target="_blank" rel="noopener noreferrer" className="icon-btn viewer-ctrl-btn viewer-desktop-only" aria-label="Open PDF in new tab">
+              <ExternalLink size={14} />
+            </a>
+          </Tooltip>
+        )}
+
+        {onDelete && filename && (
+          <Tooltip content="Delete file">
+            <button type="button" className="icon-btn viewer-ctrl-btn" onClick={onDelete} aria-label="Delete file">
+              <Trash2 size={13} />
+            </button>
+          </Tooltip>
         )}
 
         <Tooltip content={isFullscreen ? 'Exit fullscreen' : 'Fullscreen viewer'}>

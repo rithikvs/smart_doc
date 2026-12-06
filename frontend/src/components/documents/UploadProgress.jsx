@@ -1,10 +1,10 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FileText, CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
+import { FileText, CheckCircle2, AlertCircle, Loader2, X, RotateCw } from 'lucide-react';
 import { formatFileSize } from '../../utils/formatters';
 
-export function UploadProgress({ uploadState, onDismiss }) {
-  const { active, filename, size, progress, phase, errorMessage } = uploadState;
+export function UploadProgress({ uploadState, onCancel, onRetry, onDismiss }) {
+  const { active, filename, size, progress, phase, errorMessage, queueIndex, queueTotal, canRetry } = uploadState;
 
   return (
     <AnimatePresence>
@@ -25,8 +25,18 @@ export function UploadProgress({ uploadState, onDismiss }) {
                   width: 34,
                   height: 34,
                   borderRadius: 8,
-                  background: phase === 'success' ? 'var(--success-bg)' : phase === 'error' ? 'var(--error-bg)' : 'var(--accent-subtle)',
-                  color: phase === 'success' ? 'var(--success)' : phase === 'error' ? 'var(--error)' : 'var(--accent-primary)',
+                  background:
+                    phase === 'success'
+                      ? 'var(--success-bg)'
+                      : phase === 'error'
+                        ? 'var(--error-bg)'
+                        : 'var(--accent-subtle)',
+                  color:
+                    phase === 'success'
+                      ? 'var(--success)'
+                      : phase === 'error'
+                        ? 'var(--error)'
+                        : 'var(--accent-primary)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -34,14 +44,7 @@ export function UploadProgress({ uploadState, onDismiss }) {
                 }}
               >
                 {phase === 'success' ? (
-                  <motion.span
-                    initial={{ scale: 0.5, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                    style={{ display: 'inline-flex' }}
-                  >
-                    <CheckCircle2 size={18} />
-                  </motion.span>
+                  <CheckCircle2 size={18} />
                 ) : phase === 'error' ? (
                   <AlertCircle size={18} />
                 ) : (
@@ -51,27 +54,69 @@ export function UploadProgress({ uploadState, onDismiss }) {
 
               <div style={{ minWidth: 0 }}>
                 <div
-                  style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 500,
+                    color: 'var(--text-primary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
                   title={filename}
                 >
+                  {queueTotal > 1 ? `[${queueIndex}/${queueTotal}] ` : ''}
                   {filename}
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                   {formatFileSize(size)} ·{' '}
                   {phase === 'uploading' && `Uploading (${progress}%)`}
-                  {phase === 'processing' && 'Processing & indexing document...'}
-                  {phase === 'success' && <span style={{ color: 'var(--success)', fontWeight: 500 }}>Document ready.</span>}
-                  {phase === 'error' && <span style={{ color: 'var(--error)' }}>{errorMessage || 'Upload failed'}</span>}
+                  {phase === 'uploaded' && 'Uploaded to Neon storage...'}
+                  {phase === 'processing' && 'Processing & indexing for AI chat...'}
+                  {phase === 'success' && (
+                    <span style={{ color: 'var(--success)', fontWeight: 500 }}>Ready for AI Chat</span>
+                  )}
+                  {phase === 'error' && (
+                    <span style={{ color: 'var(--error)' }}>Failed: {errorMessage || 'Upload error'}</span>
+                  )}
                 </div>
               </div>
             </div>
 
-            <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} onClick={onDismiss} aria-label="Close upload progress">
-              <X size={13} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              {phase === 'uploading' && onCancel && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+                  onClick={onCancel}
+                >
+                  Cancel
+                </button>
+              )}
+              {phase === 'error' && canRetry && onRetry && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: 24, padding: '0 8px', fontSize: 11, gap: 4 }}
+                  onClick={onRetry}
+                >
+                  <RotateCw size={11} />
+                  <span>Retry</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 24, height: 24 }}
+                onClick={onDismiss}
+                aria-label="Close upload progress"
+              >
+                <X size={13} />
+              </button>
+            </div>
           </div>
 
-          {(phase === 'uploading' || phase === 'processing') && (
+          {(phase === 'uploading' || phase === 'uploaded' || phase === 'processing') && (
             <div className="upload-progress-track">
               {phase === 'uploading' ? (
                 <div className="upload-progress-fill" style={{ width: `${progress}%` }} />
@@ -81,10 +126,14 @@ export function UploadProgress({ uploadState, onDismiss }) {
             </div>
           )}
 
-          {phase === 'processing' && (
+          {(phase === 'uploaded' || phase === 'processing') && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11.5, color: 'var(--text-muted)' }}>
               <Loader2 size={12} style={{ animation: 'orbRotateSlow 1s linear infinite' }} />
-              <span>Extracting text & building vector embeddings...</span>
+              <span>
+                {phase === 'uploaded'
+                  ? 'Verifying cloud object & orientation...'
+                  : 'Extracting text/OCR & saving vector index...'}
+              </span>
             </div>
           )}
         </motion.div>
