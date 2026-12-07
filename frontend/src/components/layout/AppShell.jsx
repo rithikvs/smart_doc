@@ -401,6 +401,11 @@ export function AppShell({
         uploadState={docs.uploadState}
         onCancel={docs.cancelUpload}
         onRetry={docs.retryUpload}
+        onOpenPreview={() => {
+          setViewerPage(1);
+          setViewerOpen(true);
+          docs.dismissUploadCard();
+        }}
         onDismiss={docs.dismissUploadCard}
       />
 

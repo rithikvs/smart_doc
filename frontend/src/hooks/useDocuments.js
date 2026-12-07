@@ -128,9 +128,12 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
 
       try {
         let finalDocInfo;
+        let usedDirectPresign = false;
+        let authRes = null;
+
         try {
           // 1) Authorize presigned PUT URL with Neon Object Storage
-          const authRes = await documentService.authorizeUpload(
+          authRes = await documentService.authorizeUpload(
             {
               filename: file.name,
               contentType: file.type,
@@ -158,38 +161,48 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
             controller.signal
           );
 
-          setUploadState((prev) => ({ ...prev, progress: 100, phase: 'uploaded' }));
+          usedDirectPresign = true;
+        } catch (presignOrPutErr) {
+          if (presignOrPutErr?.name === 'AbortError' || presignOrPutErr?.code === 'ERR_CANCELED') {
+            throw presignOrPutErr;
+          }
+          // Clean up any partial presigned intent before falling back cleanly
+          if (pendingDocIdRef.current) {
+            await documentService.abortUpload(pendingDocIdRef.current);
+            pendingDocIdRef.current = null;
+          }
+          // If client rejected at authorize step (400/401/403/429), surface that exact validation/auth error immediately
+          const authStatus = presignOrPutErr?.response?.status;
+          const isAuthStepError = Boolean(authStatus && authStatus !== 503 && !authRes);
+          if (isAuthStepError) {
+            throw presignOrPutErr;
+          }
 
+          // Smooth fallback: upload via FastAPI multipart endpoint (still stores privately in Neon S3 + pgvector)
+          setUploadState((prev) => ({ ...prev, progress: 0, phase: 'uploading' }));
+          finalDocInfo = await documentService.uploadDocumentMultipart(
+            file,
+            (evt) => {
+              if (evt.total) {
+                const pct = Math.min(100, Math.round((evt.loaded * 100) / evt.total));
+                setUploadState((prev) => ({
+                  ...prev,
+                  progress: pct,
+                  phase: pct >= 100 ? 'processing' : 'uploading',
+                }));
+              }
+            },
+            controller.signal
+          );
+        }
+
+        if (usedDirectPresign && authRes) {
+          setUploadState((prev) => ({ ...prev, progress: 100, phase: 'uploaded' }));
           // 3) Notify FastAPI to verify object magic bytes/EXIF and trigger pgvector indexing
           await documentService.completeUpload(authRes.document_id, controller.signal);
           pendingDocIdRef.current = null;
-
           setUploadState((prev) => ({ ...prev, phase: 'processing' }));
           finalDocInfo = await pollUntilReady(authRes.document_id, controller.signal);
-        } catch (presignErr) {
-          if (presignErr?.name === 'AbortError' || presignErr?.code === 'ERR_CANCELED') {
-            throw presignErr;
-          }
-          // Fallback to multipart backend upload ONLY when S3 presign service reports 503 unconfigured
-          if (presignErr?.response?.status === 503) {
-            const res = await documentService.uploadDocumentMultipart(
-              file,
-              (evt) => {
-                if (evt.total) {
-                  const pct = Math.min(100, Math.round((evt.loaded * 100) / evt.total));
-                  setUploadState((prev) => ({
-                    ...prev,
-                    progress: pct,
-                    phase: pct >= 100 ? 'processing' : 'uploading',
-                  }));
-                }
-              },
-              controller.signal
-            );
-            finalDocInfo = res;
-          } else {
-            throw presignErr;
-          }
         }
 
         lastFailedFileRef.current = null;

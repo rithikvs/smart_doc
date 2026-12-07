@@ -88,9 +88,18 @@ class NeonStorageService:
 
     def ensure_cors_policy(self, allowed_origins: Optional[List[str]] = None) -> None:
         """Restrict bucket CORS to trusted frontend origins only (no wildcard)."""
+        base_origins = allowed_origins or settings.cors_origins
+        if not settings.IS_PRODUCTION:
+            extra_dev = [
+                "http://localhost:3000",
+                "http://localhost:3001",
+                "http://127.0.0.1:3000",
+                "http://127.0.0.1:3001",
+            ]
+            base_origins = list(dict.fromkeys([*base_origins, *extra_dev]))
         origins = [
             o.strip().rstrip("/")
-            for o in (allowed_origins or settings.cors_origins)
+            for o in base_origins
             if o and o != "*"
         ]
         if not origins:

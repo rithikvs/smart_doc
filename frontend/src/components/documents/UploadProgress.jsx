@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { FileText, CheckCircle2, AlertCircle, Loader2, X, RotateCw } from 'lucide-react';
 import { formatFileSize } from '../../utils/formatters';
 
-export function UploadProgress({ uploadState, onCancel, onRetry, onDismiss }) {
+export function UploadProgress({ uploadState, onCancel, onRetry, onOpenPreview, onDismiss }) {
   const { active, filename, size, progress, phase, errorMessage, queueIndex, queueTotal, canRetry } = uploadState;
 
   return (
@@ -83,6 +83,16 @@ export function UploadProgress({ uploadState, onCancel, onRetry, onDismiss }) {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              {phase === 'success' && onOpenPreview && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+                  onClick={onOpenPreview}
+                >
+                  Preview
+                </button>
+              )}
               {phase === 'uploading' && onCancel && (
                 <button
                   type="button"
