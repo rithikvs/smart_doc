@@ -1,45 +1,50 @@
-# Python
+# Environment & Secrets (NEVER bake credentials into image)
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+firebase-service-account*.json
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
+
+# Virtual Environments & Python Bytecode
+venv/
+.venv/
+env/
+ENV/
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
-venv/
-env/
-ENV/
-.venv
 *.egg-info/
+.pytest_cache/
 dist/
 build/
 
-# ChromaDB
+# Legacy Local Artifacts & Databases
+*.db
+*.sqlite
+*.sqlite3
 chroma_db/
-
-# Uploads
 uploads/
-*.pdf
-*.doc
-*.docx
+backups/
 
-# IDE
+# VCS & Frontend Artifacts
+.git/
+.gitignore
+node_modules/
+
+# IDE & OS
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
 *.swp
 *.swo
 *~
 
-# OS
-.DS_Store
-Thumbs.db
-
-# Environment variables
-.env
-.env.local
-
-# Git
-.git/
-.gitignore
-
-# Documentation
+# Docs & Migration Scripts
 *.md
 !README.md
+scripts/

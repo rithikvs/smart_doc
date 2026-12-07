@@ -45,7 +45,7 @@ export function CommandPalette({
 
     const quickActions = [
       { id: 'act-new-chat', group: 'Actions', label: 'New chat', hint: 'Start fresh conversation', icon: Plus, action: onNewChat },
-      { id: 'act-upload', group: 'Actions', label: 'Upload document', hint: 'PDF, DOC, DOCX', icon: Upload, action: onUploadClick },
+      { id: 'act-upload', group: 'Actions', label: 'Upload document', hint: 'PDF, DOCX, TXT, CSV, Image', icon: Upload, action: onUploadClick },
       { id: 'act-viewer', group: 'Actions', label: 'Toggle document viewer', hint: 'Show or hide split preview', icon: PanelRight, action: onToggleViewer },
       { id: 'act-sidebar', group: 'Actions', label: 'Toggle sidebar', hint: 'Expand or collapse navigation', icon: PanelLeft, action: onToggleSidebar },
       { id: 'act-theme', group: 'Actions', label: `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`, hint: 'Appearance', icon: theme === 'dark' ? Sun : Moon, action: onToggleTheme },

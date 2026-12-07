@@ -69,7 +69,7 @@ export function WelcomeScreen({
 
         <h1 className="welcome-title">Your documents. Now intelligent.</h1>
         <p className="welcome-subtitle">
-          Upload PDFs or images (JPG, PNG, WEBP) to store privately in the cloud and analyze with AI.
+          Upload PDFs, DOCX, TXT, CSV, or images (JPG, PNG, WEBP) to store privately in Appwrite and analyze with Gemini.
         </p>
 
         <div className="welcome-quick-actions">

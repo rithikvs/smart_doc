@@ -1,4 +1,3 @@
-import axios from 'axios';
 import api, { API_BASE_URL } from './api';
 
 export const documentService = {
@@ -12,46 +11,7 @@ export const documentService = {
     return response.data;
   },
 
-  async authorizeUpload({ filename, contentType, fileSize }, signal) {
-    const response = await api.post(
-      '/api/documents/upload/authorize',
-      { filename, content_type: contentType || null, file_size: fileSize },
-      { timeout: 20000, signal }
-    );
-    return response.data;
-  },
-
-  async uploadToPresignedUrl(uploadUrl, file, contentType, onUploadProgress, signal) {
-    await axios.put(uploadUrl, file, {
-      headers: {
-        'Content-Type': contentType || file.type || 'application/octet-stream',
-      },
-      timeout: 300000,
-      onUploadProgress,
-      signal,
-    });
-  },
-
-  async completeUpload(documentId, signal) {
-    const response = await api.post(
-      '/api/documents/upload/complete',
-      { document_id: documentId },
-      { timeout: 60000, signal }
-    );
-    return response.data;
-  },
-
-  async abortUpload(documentId) {
-    if (!documentId) return null;
-    try {
-      const response = await api.post('/api/documents/upload/abort', { document_id: documentId }, { timeout: 10000 });
-      return response.data;
-    } catch {
-      return null;
-    }
-  },
-
-  async uploadDocumentMultipart(file, onUploadProgress, signal) {
+  async uploadDocument(file, onUploadProgress, signal) {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -60,6 +20,11 @@ export const documentService = {
       onUploadProgress,
       signal,
     });
+    return response.data;
+  },
+
+  async retryProcessing(documentId) {
+    const response = await api.post(`/api/documents/${encodeURIComponent(documentId)}/retry`, {}, { timeout: 20000 });
     return response.data;
   },
 
@@ -84,6 +49,14 @@ export const documentService = {
       timeout: 60000,
     });
     return URL.createObjectURL(response.data);
+  },
+
+  async fetchDocumentText(fileRef) {
+    const response = await api.get(`/api/documents/file/${encodeURIComponent(fileRef)}`, {
+      responseType: 'text',
+      timeout: 30000,
+    });
+    return typeof response.data === 'string' ? response.data : '';
   },
 
   async downloadOriginal(fileRef, filename) {

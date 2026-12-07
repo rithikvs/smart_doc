@@ -70,7 +70,7 @@ export function UploadProgress({ uploadState, onCancel, onRetry, onOpenPreview, 
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                   {formatFileSize(size)} ·{' '}
                   {phase === 'uploading' && `Uploading (${progress}%)`}
-                  {phase === 'uploaded' && 'Uploaded to Neon storage...'}
+                  {phase === 'uploaded' && 'Uploaded to Appwrite Storage...'}
                   {phase === 'processing' && 'Processing & indexing for AI chat...'}
                   {phase === 'success' && (
                     <span style={{ color: 'var(--success)', fontWeight: 500 }}>Ready for AI Chat</span>
@@ -141,8 +141,8 @@ export function UploadProgress({ uploadState, onCancel, onRetry, onOpenPreview, 
               <Loader2 size={12} style={{ animation: 'orbRotateSlow 1s linear infinite' }} />
               <span>
                 {phase === 'uploaded'
-                  ? 'Verifying cloud object & orientation...'
-                  : 'Extracting text/OCR & saving vector index...'}
+                  ? 'Verifying uploaded file...'
+                  : 'Extracting text/OCR & indexing in Firestore...'}
               </span>
             </div>
           )}

@@ -20,9 +20,10 @@ dist/
 build/
 **/build/
 
-# ChromaDB & Databases
+# Local / Legacy Data & Backups (do not commit)
 chroma_db/
 **/chroma_db/
+.neon
 *.sqlite3
 *.db
 backups/
@@ -57,4 +58,3 @@ Thumbs.db
 *.swp
 *.swo
 *~
-.neon

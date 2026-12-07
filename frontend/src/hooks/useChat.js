@@ -348,12 +348,19 @@ export function useChat({ onToast }) {
         return true;
       } catch (err) {
         const duration = ((performance.now() - startTime) / 1000).toFixed(1);
+        const rawDetail = err.response?.data?.detail;
+        const formattedDetail =
+          typeof rawDetail === 'string'
+            ? rawDetail
+            : rawDetail && typeof rawDetail === 'object' && rawDetail.message
+              ? rawDetail.message
+              : null;
         const detail =
-          err.response?.data?.detail ||
+          formattedDetail ||
           (err.code === 'ECONNABORTED'
-            ? 'Request timed out while waiting for the model.'
-            : err.request
-              ? 'Cannot reach the backend server.'
+            ? 'Request timed out while waiting for Gemini (Render cold start or busy model). Please retry.'
+            : err.request && !err.response
+              ? 'Backend server is unreachable or starting up (cold start takes ~30–45s). Please retry shortly.'
               : err.message || 'Unknown error occurred.');
 
         const errorMsg = {

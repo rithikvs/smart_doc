@@ -1,4 +1,4 @@
-# Frontend Dockerfile for SmartDoc AI (Multi-stage React + Nginx)
+# Frontend Dockerfile for Aazhi AI (Multi-stage React + Nginx)
 FROM node:18-alpine AS builder
 
 WORKDIR /app
@@ -8,7 +8,7 @@ RUN npm ci
 
 COPY . .
 
-ARG REACT_APP_API_URL=https://smartdoc-production.up.railway.app
+ARG REACT_APP_API_URL=
 ENV REACT_APP_API_URL=$REACT_APP_API_URL
 
 RUN npm run build

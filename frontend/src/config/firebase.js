@@ -18,7 +18,6 @@ const firebaseConfig = {
   apiKey: cleanEnvValue(process.env.REACT_APP_FIREBASE_API_KEY),
   authDomain: cleanEnvValue(process.env.REACT_APP_FIREBASE_AUTH_DOMAIN) || 'ai-doc-c5de0.firebaseapp.com',
   projectId: cleanEnvValue(process.env.REACT_APP_FIREBASE_PROJECT_ID) || 'ai-doc-c5de0',
-  storageBucket: cleanEnvValue(process.env.REACT_APP_FIREBASE_STORAGE_BUCKET) || 'ai-doc-c5de0.firebasestorage.app',
   messagingSenderId: cleanEnvValue(process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID),
   appId: cleanEnvValue(process.env.REACT_APP_FIREBASE_APP_ID),
 };

@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { ToastStack } from '../ui/Toast';
 import { chatService } from '../../services/chatService';
+import { API_CONFIG_ERROR, IS_API_URL_CONFIGURED } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { AccountSecurityPanel } from '../auth/AccountSecurityPanel';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
@@ -49,7 +50,7 @@ export function AppShell({
   const [backendStatus, setBackendStatus] = useState({
     healthy: true,
     geminiStatus: 'Active',
-    database: 'PostgreSQL',
+    database: 'Cloud Firestore',
   });
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
@@ -173,8 +174,9 @@ export function AppShell({
   const handleSendMessage = useCallback(async () => {
     if (!inputMessage.trim() || chat.loading) return;
 
-    if (docs.activeDocument && !docs.activeDocument.document_id) {
-      onToast?.(`"${docs.activeDocument.filename}" is unindexed. Re-upload it or clear document scope to search indexed files.`, 'warning');
+    const docStatus = String(docs.activeDocument?.status || '').toLowerCase();
+    if (docs.activeDocument && ['uploaded', 'queued', 'processing'].includes(docStatus)) {
+      onToast?.(`"${docs.activeDocument.filename}" is still indexing. Please wait a few seconds.`, 'info');
       return;
     }
 
@@ -216,7 +218,7 @@ export function AppShell({
     setConfirmState({
       isOpen: true,
       title: 'Delete Document',
-      description: `Delete "${filename}" from your library and remove its embeddings from ChromaDB?`,
+      description: `Delete "${filename}" from Appwrite Storage and remove its embeddings from Cloud Firestore?`,
       confirmLabel: 'Delete Document',
       onConfirm: async () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
@@ -251,7 +253,7 @@ export function AppShell({
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".pdf,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+        accept=".pdf,.docx,.txt,.csv,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/csv,image/jpeg,image/png,image/webp"
         style={{ display: 'none' }}
         onChange={(e) => {
           if (e.target.files?.length) {
@@ -276,6 +278,7 @@ export function AppShell({
         onSelectDocument={handleSelectDocument}
         onRenameDocument={docs.renameDocument}
         onDownloadDocument={docs.downloadDocument}
+        onRetryDocument={docs.retryStoredDocument}
         onRequestDeleteDocument={requestDeleteDocument}
         onRequestClearAllDocs={requestClearAllDocuments}
         onUploadClick={triggerFileInput}
@@ -306,6 +309,7 @@ export function AppShell({
           onSelectDocument={handleSelectDocument}
           onRenameDocument={docs.renameDocument}
           onDownloadDocument={docs.downloadDocument}
+          onRetryDocument={docs.retryStoredDocument}
           onRequestDeleteDocument={requestDeleteDocument}
           onRequestClearAllDocs={requestClearAllDocuments}
           onUploadClick={() => {
@@ -336,6 +340,26 @@ export function AppShell({
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={logout}
         />
+
+        {!IS_API_URL_CONFIGURED && (
+          <div
+            role="alert"
+            style={{
+              margin: '8px 16px 0',
+              padding: '10px 14px',
+              borderRadius: 8,
+              background: 'var(--error-bg)',
+              color: 'var(--error)',
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <AlertCircle size={15} style={{ flexShrink: 0 }} />
+            <span>{API_CONFIG_ERROR}</span>
+          </div>
+        )}
 
         <ChatWorkspace
           messages={chat.messages}

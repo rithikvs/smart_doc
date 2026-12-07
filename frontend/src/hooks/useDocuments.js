@@ -1,12 +1,37 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { documentService } from '../services/documentService';
+import { IS_API_URL_CONFIGURED, API_CONFIG_ERROR } from '../services/api';
 import {
   ALLOWED_UPLOAD_EXTENSIONS,
-  MAX_IMAGE_SIZE_BYTES,
-  MAX_PDF_SIZE_BYTES,
+  MAX_UPLOAD_SIZE_BYTES,
   isImageFilename,
   isPdfFilename,
 } from '../utils/formatters';
+
+function extractApiError(err, fallback) {
+  if (!IS_API_URL_CONFIGURED) return API_CONFIG_ERROR;
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (detail && typeof detail === 'object' && detail.message) return detail.message;
+
+  const status = err?.response?.status;
+  if (status === 401 || status === 403) {
+    return 'Authentication expired or email not verified. Please sign in again.';
+  }
+  if (status === 413) {
+    return 'File exceeds the 20 MB upload limit.';
+  }
+  if (status === 507) {
+    return 'Cloud storage quota exceeded. Delete unused documents and retry.';
+  }
+  if (err?.code === 'ECONNABORTED') {
+    return 'Request timed out. If the backend server was sleeping, please retry in a moment.';
+  }
+  if (!err?.response) {
+    return 'Backend server is unreachable or starting up (cold start may take up to 45s). Please retry shortly.';
+  }
+  return err?.message || fallback;
+}
 
 function validateClientFile(file) {
   if (!file) return 'No file selected.';
@@ -18,21 +43,23 @@ function validateClientFile(file) {
     ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ||
     ['image/jpeg', 'image/png', 'image/webp'].includes(mime);
   const isSupportedPdf = ext === '.pdf' || mime === 'application/pdf';
+  const isSupportedDoc =
+    ['.docx', '.txt', '.csv'].includes(ext) ||
+    [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/plain',
+      'text/csv',
+      'application/csv',
+    ].includes(mime);
 
-  if (!ALLOWED_UPLOAD_EXTENSIONS.includes(ext) && !isSupportedImage && !isSupportedPdf) {
-    return 'Unsupported format. Please upload PDF, JPG, JPEG, PNG, or WEBP files.';
+  if (!ALLOWED_UPLOAD_EXTENSIONS.includes(ext) && !isSupportedImage && !isSupportedPdf && !isSupportedDoc) {
+    return 'Unsupported format. Allowed: PDF, DOCX, TXT, CSV, JPG, JPEG, PNG, or WEBP.';
   }
   if (file.size <= 0) {
     return 'Cannot upload an empty file (0 bytes).';
   }
-  if (isSupportedPdf || isPdfFilename(name)) {
-    if (file.size > MAX_PDF_SIZE_BYTES) {
-      return 'PDF exceeds the 25 MB upload limit.';
-    }
-  } else if (isSupportedImage || isImageFilename(name)) {
-    if (file.size > MAX_IMAGE_SIZE_BYTES) {
-      return 'Image exceeds the 20 MB upload limit.';
-    }
+  if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+    return 'File exceeds the 20 MB upload limit.';
   }
   return null;
 }
@@ -55,8 +82,8 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
 
   const dismissTimerRef = useRef(null);
   const abortControllerRef = useRef(null);
-  const pendingDocIdRef = useRef(null);
   const lastFailedFileRef = useRef(null);
+  const uploadInFlightRef = useRef(false);
 
   const fetchDocuments = useCallback(async () => {
     setLoadingDocs(true);
@@ -88,13 +115,21 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
   const pollUntilReady = useCallback(async (documentId, signal) => {
     for (let attempt = 0; attempt < 90; attempt += 1) {
       if (signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError');
-      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await new Promise((resolve) => setTimeout(resolve, 1500));
       const info = await documentService.getDocumentStatus(documentId);
-      if (info.status === 'Ready') {
+      const st = String(info.status || '').toLowerCase();
+      if (st === 'ready') {
         return info;
       }
-      if (info.status === 'Failed') {
-        throw new Error(info.processing_error || 'Document processing failed.');
+      if (st === 'failed') {
+        throw new Error(info.error_message || info.processing_error || 'Document processing failed.');
+      }
+      if (st === 'processing' || st === 'queued') {
+        setUploadState((prev) => ({
+          ...prev,
+          phase: 'processing',
+          progress: info.processing_progress || prev.progress,
+        }));
       }
     }
     throw new Error('Processing took longer than expected. Refresh documents shortly.');
@@ -111,7 +146,6 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
       if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
       const controller = new AbortController();
       abortControllerRef.current = controller;
-      pendingDocIdRef.current = null;
       lastFailedFileRef.current = file;
 
       setUploadState({
@@ -127,82 +161,26 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
       });
 
       try {
-        let finalDocInfo;
-        let usedDirectPresign = false;
-        let authRes = null;
+        const uploadRes = await documentService.uploadDocument(
+          file,
+          (evt) => {
+            if (evt.total) {
+              const pct = Math.min(100, Math.round((evt.loaded * 100) / evt.total));
+              setUploadState((prev) => ({
+                ...prev,
+                progress: pct,
+                phase: pct >= 100 ? 'uploaded' : 'uploading',
+              }));
+            }
+          },
+          controller.signal
+        );
 
-        try {
-          // 1) Authorize presigned PUT URL with Neon Object Storage
-          authRes = await documentService.authorizeUpload(
-            {
-              filename: file.name,
-              contentType: file.type,
-              fileSize: file.size,
-            },
-            controller.signal
-          );
-          pendingDocIdRef.current = authRes.document_id;
-
-          // 2) Direct browser upload to Neon Object Storage
-          await documentService.uploadToPresignedUrl(
-            authRes.upload_url,
-            file,
-            authRes.content_type,
-            (evt) => {
-              if (evt.total) {
-                const pct = Math.min(100, Math.round((evt.loaded * 100) / evt.total));
-                setUploadState((prev) => ({
-                  ...prev,
-                  progress: pct,
-                  phase: pct >= 100 ? 'uploaded' : 'uploading',
-                }));
-              }
-            },
-            controller.signal
-          );
-
-          usedDirectPresign = true;
-        } catch (presignOrPutErr) {
-          if (presignOrPutErr?.name === 'AbortError' || presignOrPutErr?.code === 'ERR_CANCELED') {
-            throw presignOrPutErr;
-          }
-          // Clean up any partial presigned intent before falling back cleanly
-          if (pendingDocIdRef.current) {
-            await documentService.abortUpload(pendingDocIdRef.current);
-            pendingDocIdRef.current = null;
-          }
-          // If client rejected at authorize step (400/401/403/429), surface that exact validation/auth error immediately
-          const authStatus = presignOrPutErr?.response?.status;
-          const isAuthStepError = Boolean(authStatus && authStatus !== 503 && !authRes);
-          if (isAuthStepError) {
-            throw presignOrPutErr;
-          }
-
-          // Smooth fallback: upload via FastAPI multipart endpoint (still stores privately in Neon S3 + pgvector)
-          setUploadState((prev) => ({ ...prev, progress: 0, phase: 'uploading' }));
-          finalDocInfo = await documentService.uploadDocumentMultipart(
-            file,
-            (evt) => {
-              if (evt.total) {
-                const pct = Math.min(100, Math.round((evt.loaded * 100) / evt.total));
-                setUploadState((prev) => ({
-                  ...prev,
-                  progress: pct,
-                  phase: pct >= 100 ? 'processing' : 'uploading',
-                }));
-              }
-            },
-            controller.signal
-          );
-        }
-
-        if (usedDirectPresign && authRes) {
-          setUploadState((prev) => ({ ...prev, progress: 100, phase: 'uploaded' }));
-          // 3) Notify FastAPI to verify object magic bytes/EXIF and trigger pgvector indexing
-          await documentService.completeUpload(authRes.document_id, controller.signal);
-          pendingDocIdRef.current = null;
-          setUploadState((prev) => ({ ...prev, phase: 'processing' }));
-          finalDocInfo = await pollUntilReady(authRes.document_id, controller.signal);
+        let finalDocInfo = uploadRes;
+        const initialStatus = String(uploadRes.status || '').toLowerCase();
+        if (initialStatus !== 'ready') {
+          setUploadState((prev) => ({ ...prev, progress: 100, phase: 'processing' }));
+          finalDocInfo = await pollUntilReady(uploadRes.document_id, controller.signal);
         }
 
         lastFailedFileRef.current = null;
@@ -218,15 +196,16 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
           canRetry: false,
         });
 
-        const localBlobUrl = URL.createObjectURL(file);
+        const isPreviewable = isPdfFilename(finalDocInfo.filename) || isImageFilename(finalDocInfo.filename);
+        const localBlobUrl = isPreviewable ? URL.createObjectURL(file) : null;
         const newDoc = {
           document_id: finalDocInfo.document_id,
           filename: finalDocInfo.filename,
           document_type: finalDocInfo.document_type || (isImageFilename(finalDocInfo.filename) ? 'image' : 'pdf'),
           size: file.size,
-          total_pages: finalDocInfo.total_pages,
+          total_pages: finalDocInfo.total_pages || finalDocInfo.page_count,
           upload_date: 'Today',
-          status: 'Ready',
+          status: 'ready',
           fileUrl: localBlobUrl,
         };
 
@@ -242,23 +221,13 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
         }
         return newDoc;
       } catch (err) {
-        if (pendingDocIdRef.current) {
-          await documentService.abortUpload(pendingDocIdRef.current);
-          pendingDocIdRef.current = null;
-        }
-
         if (err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
           setUploadState((prev) => ({ ...prev, active: false, phase: 'idle' }));
           onToast?.(`Cancelled upload for "${file.name}".`, 'info');
           return null;
         }
 
-        const msg =
-          err.response?.data?.detail ||
-          err.message ||
-          (!err.response
-            ? 'Cannot reach cloud storage or backend server. Check CORS / network and retry.'
-            : 'Failed to upload and index document.');
+        const msg = extractApiError(err, 'Failed to upload and index document.');
         setUploadState({
           active: true,
           filename: file.name,
@@ -281,34 +250,63 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
 
   const uploadFiles = useCallback(
     async (fileInput) => {
-      if (!fileInput) return [];
+      if (!fileInput || uploadInFlightRef.current) return [];
       const files = Array.isArray(fileInput)
         ? fileInput
         : fileInput instanceof FileList
           ? Array.from(fileInput)
           : [fileInput];
+      if (!files.length) return [];
+
+      uploadInFlightRef.current = true;
       const results = [];
-      for (let i = 0; i < files.length; i += 1) {
-        const res = await uploadSingleFile(files[i], i + 1, files.length);
-        if (res) results.push(res);
+      try {
+        for (let i = 0; i < files.length; i += 1) {
+          const res = await uploadSingleFile(files[i], i + 1, files.length);
+          if (res) results.push(res);
+        }
+        return results;
+      } finally {
+        uploadInFlightRef.current = false;
       }
-      return results;
     },
     [uploadSingleFile]
   );
 
-  const cancelUpload = useCallback(async () => {
+  const cancelUpload = useCallback(() => {
     abortControllerRef.current?.abort();
-    if (pendingDocIdRef.current) {
-      await documentService.abortUpload(pendingDocIdRef.current);
-      pendingDocIdRef.current = null;
-    }
   }, []);
 
   const retryUpload = useCallback(async () => {
-    if (!lastFailedFileRef.current) return null;
-    return uploadSingleFile(lastFailedFileRef.current, 1, 1);
+    if (!lastFailedFileRef.current || uploadInFlightRef.current) return null;
+    uploadInFlightRef.current = true;
+    try {
+      return await uploadSingleFile(lastFailedFileRef.current, 1, 1);
+    } finally {
+      uploadInFlightRef.current = false;
+    }
   }, [uploadSingleFile]);
+
+  const retryStoredDocument = useCallback(
+    async (doc) => {
+      const docId = doc?.document_id;
+      if (!docId) return false;
+      try {
+        await documentService.retryProcessing(docId);
+        onToast?.(`Retrying processing for "${doc.filename}"...`, 'info');
+        await fetchDocuments();
+        await pollUntilReady(docId, null);
+        await fetchDocuments();
+        onToast?.(`"${doc.filename}" is now ready for AI chat.`, 'success');
+        return true;
+      } catch (err) {
+        onToast?.(extractApiError(err, `Retry failed for "${doc.filename}".`), 'error');
+        await fetchDocuments();
+        return false;
+      }
+    },
+    [fetchDocuments, onToast, pollUntilReady]
+  );
 
   const dismissUploadCard = useCallback(() => {
     if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
@@ -328,7 +326,7 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
         onToast?.(`Renamed to "${updated.filename}".`, 'success');
         return updated;
       } catch (err) {
-        onToast?.(err.response?.data?.detail || 'Failed to rename document.', 'error');
+        onToast?.(extractApiError(err, 'Failed to rename document.'), 'error');
         return null;
       }
     },
@@ -340,7 +338,7 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
       try {
         await documentService.downloadOriginal(fileRef, filename);
       } catch (err) {
-        onToast?.(err.response?.data?.detail || `Failed to download "${filename}".`, 'error');
+        onToast?.(extractApiError(err, `Failed to download "${filename}".`), 'error');
       }
     },
     [onToast]
@@ -363,7 +361,7 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
         onToast?.('Document deleted.', 'info');
         return true;
       } catch (err) {
-        onToast?.(err.response?.data?.detail || 'Failed to delete document.', 'error');
+        onToast?.(extractApiError(err, 'Failed to delete document.'), 'error');
         return false;
       }
     },
@@ -378,7 +376,7 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
       onToast?.('All uploaded documents and vector index cleared.', 'info');
       return true;
     } catch (err) {
-      onToast?.(err.response?.data?.detail || 'Failed to clear documents.', 'error');
+      onToast?.(extractApiError(err, 'Failed to clear documents.'), 'error');
       return false;
     }
   }, [onToast]);
@@ -393,6 +391,7 @@ export function useDocuments({ onToast, onIndexedChatNotice }) {
     uploadFiles,
     cancelUpload,
     retryUpload,
+    retryStoredDocument,
     dismissUploadCard,
     renameDocument,
     downloadDocument,

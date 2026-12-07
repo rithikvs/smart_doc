@@ -31,6 +31,7 @@ export function Sidebar({
   onSelectDocument,
   onRenameDocument,
   onDownloadDocument,
+  onRetryDocument,
   onRequestDeleteDocument,
   onRequestClearAllDocs,
   onUploadClick,
@@ -312,6 +313,7 @@ export function Sidebar({
           onSelectDocument={onSelectDocument}
           onRenameDocument={onRenameDocument}
           onDownloadDocument={onDownloadDocument}
+          onRetryDocument={onRetryDocument}
           onRequestDeleteDocument={onRequestDeleteDocument}
           onRequestClearAll={onRequestClearAllDocs}
         />

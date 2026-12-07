@@ -55,7 +55,7 @@ export function ChatComposer({
                 className={`composer-doc-chip ${isUnindexed ? 'warning' : ''}`}
                 title={
                   isUnindexed
-                    ? 'This file is not indexed in ChromaDB. Re-upload to enable document-scoped retrieval.'
+                    ? 'This file is not indexed in Firestore. Re-upload to enable document-scoped retrieval.'
                     : `Scoped to ${activeDocument.filename}`
                 }
               >
@@ -89,7 +89,7 @@ export function ChatComposer({
         </AnimatePresence>
 
         <div className="composer-input-row">
-          <Tooltip content="Upload PDF or image (JPG, PNG, WEBP)">
+          <Tooltip content="Upload PDF, DOCX, TXT, CSV, or image (JPG, PNG, WEBP)">
             <button
               type="button"
               className="icon-btn"

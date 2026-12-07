@@ -3,8 +3,10 @@ import mimetypes
 from pathlib import Path
 import re
 from typing import Tuple
+import zipfile
 
-import fitz  # PyMuPDF
+from docx import Document as DocxDocument
+import pymupdf as fitz
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import settings
@@ -20,20 +22,48 @@ _FORMAT_TO_MIME_AND_EXT = {
     "WEBP": ("image/webp", "webp"),
 }
 
+_CANONICAL_MIME_BY_EXT = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+_EXT_FROM_MIME = {
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "text/plain": ".txt",
+    "text/csv": ".csv",
+    "application/csv": ".csv",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+
 
 def sanitize_filename(filename: str) -> str:
-    """Strip directory traversal components and normalize a safe basename."""
+    """Strip directory traversal components cleanly while keeping spaces and Unicode."""
     base = Path(filename or "").name.strip().replace("\x00", "")
-    # Collapse suspicious path separators
-    return re.sub(r"[\\/]+", "_", base)
+    cleaned = re.sub(r"[\\/]+", "_", base)
+    cleaned = cleaned.lstrip(".")
+    return cleaned[:240]
 
 
-def sanitize_user_segment(user_key: str) -> str:
-    """Sanitize a Firebase UID / user ID into a safe single directory name."""
-    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", (user_key or "").strip())
-    if not cleaned:
-        raise ValueError("Invalid user identifier for storage path")
-    return cleaned
+def infer_extension(filename: str, content_type: str | None = None) -> str:
+    ext = Path(filename or "").suffix.lower()
+    if ext:
+        return ext
+    ctype = (content_type or "").split(";")[0].strip().lower()
+    return _EXT_FROM_MIME.get(ctype, "")
+
+
+def canonical_mime_for_extension(ext: str) -> str:
+    return _CANONICAL_MIME_BY_EXT.get(ext.lower(), "application/octet-stream")
 
 
 def is_executable_filename(filename: str) -> bool:
@@ -48,66 +78,69 @@ def is_image_file(filename: str) -> bool:
     return Path(filename).suffix.lower() in settings.IMAGE_EXTENSIONS
 
 
+def is_docx_file(filename: str) -> bool:
+    return Path(filename).suffix.lower() == ".docx"
+
+
+def is_txt_file(filename: str) -> bool:
+    return Path(filename).suffix.lower() in {".txt", ".csv"}
+
+
+def is_csv_file(filename: str) -> bool:
+    return Path(filename).suffix.lower() == ".csv"
+
+
 def is_allowed_file(filename: str) -> bool:
     if not filename or is_executable_filename(filename):
         return False
-    return is_pdf_file(filename) or is_image_file(filename)
-
-
-def detect_media_type(file_path: Path, filename: str | None = None) -> str:
-    """Determine accurate MIME media type for supported PDF and image files."""
-    name = filename or file_path.name
-    lower = name.lower()
-    if lower.endswith(".pdf"):
-        return "application/pdf"
-    if lower.endswith(".webp"):
-        return "image/webp"
-    if lower.endswith((".jpg", ".jpeg")):
-        return "image/jpeg"
-    if lower.endswith(".png"):
-        return "image/png"
-
-    guessed, _ = mimetypes.guess_type(name)
-    if guessed:
-        return guessed
-
-    try:
-        head = file_path.read_bytes()[:16]
-        if head.startswith(b"%PDF-"):
-            return "application/pdf"
-        if head.startswith(b"\x89PNG\r\n\x1a\n"):
-            return "image/png"
-        if head.startswith(b"\xff\xd8\xff"):
-            return "image/jpeg"
-        if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-            return "image/webp"
-    except Exception:
-        pass
-
-    return "application/octet-stream"
+    return Path(filename).suffix.lower() in settings.ALLOWED_EXTENSIONS
 
 
 def max_size_for_filename(filename: str) -> int:
-    if is_pdf_file(filename):
-        return settings.MAX_PDF_SIZE_BYTES
-    if is_image_file(filename):
-        return settings.MAX_IMAGE_SIZE_BYTES
+    if is_allowed_file(filename):
+        return settings.max_upload_size_bytes
     raise ValueError("Unsupported file type.")
 
 
-def validate_pdf_bytes(raw_bytes: bytes) -> Tuple[int, str]:
-    """Validate real PDF binary header, readability, and encryption state. Returns (page_count, mime_type)."""
-    if not raw_bytes or not raw_bytes.lstrip().startswith(b"%PDF-"):
+def detect_media_type(filename: str, raw_head: bytes | None = None) -> str:
+    ext = Path(filename or "").suffix.lower()
+    if ext in _CANONICAL_MIME_BY_EXT:
+        return _CANONICAL_MIME_BY_EXT[ext]
+
+    if raw_head:
+        if raw_head.lstrip().startswith(b"%PDF-"):
+            return "application/pdf"
+        if raw_head.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png"
+        if raw_head.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg"
+        if raw_head[:4] == b"RIFF" and raw_head[8:12] == b"WEBP":
+            return "image/webp"
+
+    guessed, _ = mimetypes.guess_type(filename or "")
+    return guessed or "application/octet-stream"
+
+
+def validate_pdf_path(pdf_path: Path) -> Tuple[int, str]:
+    size = pdf_path.stat().st_size
+    if size <= 0:
+        raise ValueError("Uploaded PDF file is empty.")
+    if size > settings.max_upload_size_bytes:
+        raise ValueError(
+            f"PDF exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB."
+        )
+
+    with pdf_path.open("rb") as fh:
+        head = fh.read(1024)
+    if b"%PDF-" not in head:
         raise ValueError("Invalid file content: file is not a valid PDF document.")
-    if len(raw_bytes) > settings.MAX_PDF_SIZE_BYTES:
-        raise ValueError(f"PDF exceeds maximum allowed size of {settings.MAX_PDF_SIZE_BYTES // (1024 * 1024)} MB.")
 
     try:
-        with fitz.open(stream=raw_bytes, filetype="pdf") as pdf_doc:
-            if getattr(pdf_doc, "needs_pass", False) or getattr(pdf_doc, "is_encrypted", False):
-                # Some PDFs mark is_encrypted with empty password; only reject when unreadable without password
-                if getattr(pdf_doc, "needs_pass", False):
-                    raise ValueError("Encrypted PDFs requiring a password cannot be processed. Please unlock the PDF first.")
+        with fitz.open(str(pdf_path)) as pdf_doc:
+            if getattr(pdf_doc, "needs_pass", False):
+                raise ValueError(
+                    "Encrypted PDFs requiring a password cannot be processed. Please unlock the PDF first."
+                )
             page_count = pdf_doc.page_count
             if page_count <= 0:
                 raise ValueError("Corrupted or empty PDF (0 pages).")
@@ -118,16 +151,58 @@ def validate_pdf_bytes(raw_bytes: bytes) -> Tuple[int, str]:
         raise ValueError(f"Corrupted or unreadable PDF file: {exc}")
 
 
+def validate_docx_path(docx_path: Path) -> Tuple[int, str]:
+    size = docx_path.stat().st_size
+    if size <= 0:
+        raise ValueError("Uploaded DOCX file is empty.")
+    if size > settings.max_upload_size_bytes:
+        raise ValueError(
+            f"DOCX exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB."
+        )
+    if not zipfile.is_zipfile(docx_path):
+        raise ValueError("Invalid file content: file is not a valid DOCX archive.")
+    try:
+        doc = DocxDocument(str(docx_path))
+        if (len(doc.paragraphs) + len(doc.tables)) == 0:
+            raise ValueError("DOCX document contains no readable paragraphs or tables.")
+        return 1, canonical_mime_for_extension(".docx")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Corrupted or unreadable DOCX file: {exc}")
+
+
+def validate_text_path(txt_path: Path, ext: str = ".txt") -> Tuple[int, str]:
+    size = txt_path.stat().st_size
+    if size <= 0:
+        raise ValueError("Uploaded file is empty.")
+    if size > settings.max_upload_size_bytes:
+        raise ValueError(
+            f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB."
+        )
+    raw = txt_path.read_bytes()
+    if b"\x00" in raw[:4096]:
+        raise ValueError("Invalid text file: binary content detected.")
+    for encoding in ("utf-8", "utf-16", "latin-1"):
+        try:
+            text = raw.decode(encoding)
+            if text.strip():
+                mime = "text/csv" if ext.lower() == ".csv" else "text/plain"
+                return 1, mime
+            raise ValueError("Uploaded file contains only whitespace.")
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Unable to decode text file.")
+
+
 def validate_and_normalize_image_bytes(raw_bytes: bytes) -> Tuple[bytes, str, str, bool]:
-    """
-    Validate real image payload (JPG/JPEG/PNG/WEBP) and apply EXIF orientation when needed.
-    Returns (final_bytes, content_type, canonical_ext, was_reencoded).
-    Preserves exact original bytes when no orientation transposition is needed.
-    """
+    """Validate real JPG/JPEG/PNG/WEBP payload and apply EXIF orientation when needed."""
     if not raw_bytes:
         raise ValueError("Uploaded image file is empty.")
-    if len(raw_bytes) > settings.MAX_IMAGE_SIZE_BYTES:
-        raise ValueError(f"Image exceeds maximum allowed size of {settings.MAX_IMAGE_SIZE_BYTES // (1024 * 1024)} MB.")
+    if len(raw_bytes) > settings.max_upload_size_bytes:
+        raise ValueError(
+            f"Image exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB."
+        )
 
     try:
         with Image.open(BytesIO(raw_bytes)) as verify_img:
@@ -141,7 +216,6 @@ def validate_and_normalize_image_bytes(raw_bytes: bytes) -> Tuple[bytes, str, st
 
     mime_type, ext = _FORMAT_TO_MIME_AND_EXT[fmt]
 
-    # Check EXIF orientation without decoding/re-encoding unless orientation != 1
     with Image.open(BytesIO(raw_bytes)) as img:
         exif = img.getexif()
         orientation = exif.get(274, 1) if exif else 1
@@ -161,23 +235,22 @@ def validate_and_normalize_image_bytes(raw_bytes: bytes) -> Tuple[bytes, str, st
         return out.getvalue(), mime_type, ext, True
 
 
-def get_user_upload_dir(user_key: str) -> Path:
-    """Return the user-scoped local fallback directory inside UPLOAD_DIR."""
-    user_dir = (settings.UPLOAD_DIR / sanitize_user_segment(user_key)).resolve()
-    base_dir = settings.UPLOAD_DIR.resolve()
-    if user_dir != base_dir and base_dir not in user_dir.parents:
-        raise ValueError("Invalid upload directory scope")
-    user_dir.mkdir(parents=True, exist_ok=True)
-    return user_dir
-
-
-def resolve_user_upload_path(user_key: str, filename: str) -> Path:
-    """Resolve a sanitized filename safely inside the user's local directory."""
-    safe_name = sanitize_filename(filename)
-    if not safe_name:
-        raise ValueError("Invalid filename")
-    user_dir = get_user_upload_dir(user_key)
-    target = (user_dir / safe_name).resolve()
-    if target.parent != user_dir:
-        raise ValueError("Path traversal attempt blocked")
-    return target
+def prepare_image_for_vision(raw_bytes: bytes, media_type: str, max_dim: int = 2048) -> Tuple[bytes, str]:
+    """Resize huge mobile photos cleanly before Gemini Vision requests without touching stored originals."""
+    try:
+        with Image.open(BytesIO(raw_bytes)) as img:
+            w, h = img.size
+            if max(w, h) <= max_dim and len(raw_bytes) <= 4 * 1024 * 1024:
+                return raw_bytes, media_type
+            resized = ImageOps.exif_transpose(img)
+            resized.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            out = BytesIO()
+            if resized.mode in ("RGBA", "LA", "P"):
+                resized.save(out, format="PNG", optimize=True)
+                return out.getvalue(), "image/png"
+            if resized.mode not in ("RGB", "L"):
+                resized = resized.convert("RGB")
+            resized.save(out, format="JPEG", quality=88)
+            return out.getvalue(), "image/jpeg"
+    except Exception:
+        return raw_bytes, media_type

@@ -3,7 +3,7 @@ import { FileText, AlertCircle } from 'lucide-react';
 import { ViewerToolbar } from './ViewerToolbar';
 import { Skeleton } from '../ui/Skeleton';
 import { documentService } from '../../services/documentService';
-import { isImageFilename, isPdfFilename } from '../../utils/formatters';
+import { isImageFilename, isPdfFilename, isTextFilename, isWordFilename } from '../../utils/formatters';
 
 const LazyPDFViewer = React.lazy(() => import('./PDFViewer'));
 
@@ -30,6 +30,7 @@ export function DocumentViewer({
 }) {
   const [resolvedTotal, setResolvedTotal] = useState(totalPages || 0);
   const [fetchedBlobUrl, setFetchedBlobUrl] = useState(null);
+  const [fetchedText, setFetchedText] = useState(null);
   const [fetchingFile, setFetchingFile] = useState(false);
   const [fetchError, setFetchError] = useState(null);
 
@@ -40,9 +41,47 @@ export function DocumentViewer({
   const docRef = document?.document_id || document?.filename || null;
   const directBlobUrl = document?.fileUrl || null;
 
+  const filename = document?.filename || '';
+  const isPdf = document?.document_type === 'pdf' || isPdfFilename(filename);
+  const isImage = document?.document_type === 'image' || isImageFilename(filename);
+  const isTxt = document?.document_type === 'txt' || isTextFilename(filename);
+  const isDocx = document?.document_type === 'docx' || isWordFilename(filename);
+
   useEffect(() => {
     if (!document) {
       setFetchedBlobUrl(null);
+      setFetchedText(null);
+      setFetchingFile(false);
+      setFetchError(null);
+      return undefined;
+    }
+
+    if (isTxt) {
+      let cancelled = false;
+      setFetchingFile(true);
+      setFetchError(null);
+      setFetchedBlobUrl(null);
+      setFetchedText(null);
+      documentService
+        .fetchDocumentText(docRef)
+        .then((txt) => {
+          if (cancelled) return;
+          setFetchedText(txt);
+          setFetchingFile(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setFetchError(err.response?.data?.detail || 'Unable to load text preview.');
+          setFetchingFile(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (isDocx) {
+      setFetchedBlobUrl(null);
+      setFetchedText(null);
       setFetchingFile(false);
       setFetchError(null);
       return undefined;
@@ -50,6 +89,7 @@ export function DocumentViewer({
 
     if (directBlobUrl) {
       setFetchedBlobUrl(directBlobUrl);
+      setFetchedText(null);
       setFetchingFile(false);
       setFetchError(null);
       return undefined;
@@ -60,6 +100,7 @@ export function DocumentViewer({
     setFetchingFile(true);
     setFetchError(null);
     setFetchedBlobUrl(null);
+    setFetchedText(null);
 
     documentService
       .fetchDocumentBlobUrl(docRef)
@@ -85,11 +126,8 @@ export function DocumentViewer({
         URL.revokeObjectURL(createdObjectUrl);
       }
     };
-  }, [document, docRef, directBlobUrl]);
+  }, [document, docRef, directBlobUrl, isTxt, isDocx]);
 
-  const filename = document?.filename || '';
-  const isPdf = document?.document_type === 'pdf' || isPdfFilename(filename);
-  const isImage = document?.document_type === 'image' || isImageFilename(filename);
   const fileUrl = fetchedBlobUrl;
 
   const handleTotalChange = (num) => {
@@ -186,6 +224,38 @@ export function DocumentViewer({
                 : { width: `${zoom}%`, maxWidth: 'none', height: 'auto' }
             }
           />
+        </div>
+      ) : isTxt && fetchedText !== null ? (
+        <div className="viewer-canvas-scroll" style={{ alignItems: 'flex-start' }}>
+          <pre
+            style={{
+              width: '100%',
+              margin: 0,
+              padding: 18,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 12.5,
+              lineHeight: 1.6,
+              color: 'var(--text-primary)',
+              background: 'var(--bg-elevated)',
+              borderRadius: 8,
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            {fetchedText}
+          </pre>
+        </div>
+      ) : isDocx ? (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center', color: 'var(--text-secondary)', gap: 10 }}>
+          <FileText size={36} style={{ opacity: 0.7, color: 'var(--accent-primary)' }} />
+          <p style={{ fontSize: 14.5, color: 'var(--text-primary)', fontWeight: 600 }}>{filename}</p>
+          {document.summary && (
+            <p style={{ fontSize: 13, maxWidth: 420, lineHeight: 1.5 }}>{document.summary}</p>
+          )}
+          <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            Word document indexed in Firestore for AI Q&amp;A. Click Download above to open the original DOCX.
+          </p>
         </div>
       ) : (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center', color: 'var(--text-secondary)' }}>

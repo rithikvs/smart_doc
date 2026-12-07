@@ -1,97 +1,82 @@
-# Aazhi AI — Deployment Guide (Firebase Auth + PostgreSQL + Vercel + Railway)
+# Aazhi AI — Production Deployment Guide (Firebase + Appwrite + Render + Vercel)
 
 This guide covers deploying **Aazhi AI** in production with:
-- **Firebase Authentication** (Google Sign-In & ID Token verification)
-- **Vercel** (React frontend)
-- **Railway** (FastAPI + ChromaDB + PyTorch backend + Managed PostgreSQL + Persistent `/data` Volume)
+- **Firebase Authentication** (Email/Password, Google Sign-In, ID token verification)
+- **Cloud Firestore** (Metadata, conversations, messages, usage stats, and native 768-dim Vector Search)
+- **Appwrite Cloud Storage** (Private bucket `6b16977a000846f28a3a` on `https://sgp.cloud.appwrite.io/v1`)
+- **Google Gemini AI & Embeddings** (`gemini-flash-lite-latest` + fallback models + `gemini-embedding-001` at 768 dimensions)
+- **Render** (Docker-based CPU-only FastAPI backend, 512 MB RAM friendly)
+- **Vercel** (React SPA frontend)
 
 ---
 
-## 1. Configure Firebase Project
+## 1. Configure Firebase (`ai-doc-c5de0`)
 
-1. Go to the [Firebase Console](https://console.firebase.google.com/) and create (or open) a project.
-2. **Enable Google Sign-In:**
-   - Open **Authentication → Sign-in method → Add new provider → Google**.
-   - Toggle **Enable**, set your support email, and save.
-3. **Register Web App (for Frontend):**
-   - Go to **Project Settings → Your apps → Web (`</>`)**.
-   - Copy `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId`, `appId`.
-4. **Generate Service Account Key (for Backend):**
-   - Go to **Project Settings → Service accounts → Generate new private key**.
-   - Keep this JSON secret! Never commit it to Git or put it in `frontend/`.
-5. **Authorize Production Domains:**
-   - Go to **Authentication → Settings → Authorized domains**.
-   - Ensure `localhost` (for local dev) and your live Vercel domain (`smart-doc-hl9y.vercel.app`) are listed.
-
----
-
-## 2. Deploy Backend & PostgreSQL on Railway
-
-1. **Create / Open Railway Project** linked to your GitHub repo (`backend/` root directory).
-2. **Add PostgreSQL Database:**
-   - Click **+ New → Database → Add PostgreSQL** in the same Railway project.
-3. **Ensure Persistent Volume (`/data`) is attached to the backend service:**
-   - Go to **Backend Service → Volumes → Add Volume → Mount Path: `/data`**.
-4. **Configure Railway Backend Environment Variables:**
-   ```env
-   GOOGLE_API_KEY=your-google-gemini-api-key
-   GEMINI_MODEL=gemini-3.5-flash-lite
-   OPENAI_API_KEY=                              # optional fallback
-   DATABASE_URL=${{Postgres.DATABASE_URL}}
-   FIREBASE_PROJECT_ID=ai-doc-c5de0
-   FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"...","private_key_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"..."}
-   UPLOAD_DIR=/data/uploads
-   CHROMA_DIR=/data/chroma_db
-   CORS_ORIGINS=https://smart-doc-hl9y.vercel.app,http://localhost:3000
-   LOG_LEVEL=INFO
+1. Open [Firebase Console](https://console.firebase.google.com/project/ai-doc-c5de0).
+2. **Authentication:** Enable **Email/Password** and **Google** providers. Add authorized domains:
+   - `localhost`
+   - `smart-doc-hl9y.vercel.app`
+   - `smart-doc-sigma-lake.vercel.app`
+3. **Cloud Firestore (Native mode):** Deploy rules and vector indexes:
+   ```powershell
+   npx firebase-tools deploy --only firestore --project ai-doc-c5de0
    ```
-   > **Tip:** Paste the entire downloaded Firebase service account JSON on one line as `FIREBASE_SERVICE_ACCOUNT_JSON`. Alternatively set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` separately.
-5. **Automatic Database Migrations:**
-   - `backend/Dockerfile` runs `alembic upgrade head` automatically before starting `uvicorn`, creating the `users`, `documents`, `conversations`, and `messages` tables in PostgreSQL.
-6. **Verify Health Endpoint:**
-   - Open `https://<your-railway-domain>/api/health` and confirm:
-     ```json
-     {"status": "healthy", "database": "postgresql", "auth_configured": true}
-     ```
+   *(Do not deploy Firebase Storage; private files are stored in Appwrite Storage.)*
+4. **Service Account JSON (for Render):**
+   Download from **Project Settings -> Service accounts -> Generate new private key**, keep secret locally, and pass its single-line JSON as `FIREBASE_SERVICE_ACCOUNT_JSON` on Render.
 
 ---
 
-## 3. Deploy Frontend on Vercel
+## 2. Configure Appwrite Private Storage (`6b16977a000846f28a3a`)
 
-1. **Import Project** in [Vercel](https://vercel.com/) with **Root Directory** set to `frontend`, **Framework Preset**: `Create React App`, **Build Command**: `npm run build`, **Output Directory**: `build`.
-2. **Configure Vercel Environment Variables:**
+1. Endpoint: `https://sgp.cloud.appwrite.io/v1`, Project ID: `6b16977a000846f28a3a`.
+2. Verify your private bucket (`APPWRITE_BUCKET_ID`) has **enabled = true**, **file limit >= 20 MB**, and **empty permissions `[]`** (zero public read/write/delete access).
+3. Restrict the server API key (`APPWRITE_API_KEY`) to scopes: `files.read`, `files.write`, `buckets.read`.
+
+---
+
+## 3. Deploy FastAPI Backend on Render (Docker Runtime)
+
+`render.yaml` deploys `backend/Dockerfile` (`runtime: docker`, `rootDir: backend`, `healthCheckPath: /api/health`):
+
+Set these **Render Environment Variables**:
+```env
+ENVIRONMENT=production
+LOG_LEVEL=INFO
+FIREBASE_PROJECT_ID=ai-doc-c5de0
+FIREBASE_SERVICE_ACCOUNT_JSON=<single-line Firebase service account JSON>
+STORAGE_PROVIDER=appwrite
+APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1
+APPWRITE_PROJECT_ID=6b16977a000846f28a3a
+APPWRITE_BUCKET_ID=<your Appwrite bucket ID>
+APPWRITE_API_KEY=<your Appwrite server API key>
+GOOGLE_API_KEY=<your Gemini API key>
+GEMINI_MODEL=gemini-flash-lite-latest
+GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite-preview,gemini-3-flash-preview
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+EMBEDDING_DIMENSION=768
+MAX_UPLOAD_SIZE_MB=20
+MAX_CONCURRENT_PROCESSORS=1
+CORS_ORIGINS=https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.vercel.app,http://localhost:3000,http://localhost:3001
+```
+Remove obsolete variables (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `REQUIRE_POSTGRES`, `FIREBASE_STORAGE_BUCKET`, `AWS_*`, `NEON_*`, `CHROMA_DIR`).
+
+Verify after deploy:
+- `https://<your-render-service>.onrender.com/api/health` -> HTTP `200`, `"status": "healthy"`
+- `https://<your-render-service>.onrender.com/api/health/ready` -> HTTP `200`, `"status": "ready"`
+
+---
+
+## 4. Deploy React Frontend on Vercel
+
+1. Root Directory: `frontend`, Framework: `Create React App`, Build: `npm run build`, Output: `build`.
+2. Environment Variables:
    ```env
-   REACT_APP_API_URL=https://smartdoc-production.up.railway.app
-   REACT_APP_FIREBASE_API_KEY=your-firebase-api-key
+   REACT_APP_API_URL=https://<your-render-service>.onrender.com
+   REACT_APP_FIREBASE_API_KEY=<Firebase web API key>
    REACT_APP_FIREBASE_AUTH_DOMAIN=ai-doc-c5de0.firebaseapp.com
    REACT_APP_FIREBASE_PROJECT_ID=ai-doc-c5de0
-   REACT_APP_FIREBASE_STORAGE_BUCKET=ai-doc-c5de0.firebasestorage.app
-   REACT_APP_FIREBASE_MESSAGING_SENDER_ID=your-messaging-sender-id
-   REACT_APP_FIREBASE_APP_ID=your-firebase-app-id
+   REACT_APP_FIREBASE_MESSAGING_SENDER_ID=144577092440
+   REACT_APP_FIREBASE_APP_ID=1:144577092440:web:78f0a21f4019cef970632d
    ```
-   *(All `REACT_APP_*` values are baked in during `npm run build` — trigger a Redeploy in Vercel whenever you update them.)*
-3. **Verify CORS & Authorized Domains:**
-   - Add your deployed Vercel URL (`https://smart-doc-hl9y.vercel.app`) to:
-     1. Railway `CORS_ORIGINS`
-     2. Firebase Console → Authentication → Settings → **Authorized domains**
-
----
-
-## 4. Local Development Setup
-
-### Backend (`backend/.env`)
-Copy `backend/.env.example` to `backend/.env`, fill in `GOOGLE_API_KEY`, `DATABASE_URL` (PostgreSQL, or leave blank locally for automatic SQLite dev fallback), and either `FIREBASE_CREDENTIALS_PATH=./firebase-service-account.json` or `FIREBASE_PROJECT_ID`.
-
-```bash
-cd backend
-python -m alembic upgrade head
-python -m uvicorn app.main:app --reload --port 8000
-```
-
-### Frontend (`frontend/.env`)
-Copy `frontend/.env.example` to `frontend/.env` and fill in your Firebase Web App credentials plus `REACT_APP_API_URL=http://localhost:8000`.
-
-```bash
-cd frontend
-npm start
-```
+3. Redeploy Vercel (**Clear Build Cache**) whenever `REACT_APP_API_URL` changes.

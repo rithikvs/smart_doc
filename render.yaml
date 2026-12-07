@@ -1,39 +1,47 @@
-# Render Blueprint for Aazhi AI FastAPI Backend
-# Frontend remains hosted separately on Vercel (never deployed to Render).
-# Note: Free Web Services have 512 MB RAM and ephemeral disk storage.
-# Do NOT connect permanent production data to temporary storage without configuring
-# durable PostgreSQL (Starter / Neon / Supabase) and persistent disk or object storage.
+# Render Blueprint for Aazhi AI FastAPI Backend (Docker Runtime)
+# Architecture: Firebase Authentication + Cloud Firestore (Native Vector Search)
+#             + Appwrite Private Cloud Storage + Google Gemini AI & Embeddings
+# Frontend remains hosted separately on Vercel.
 
 services:
   - type: web
     name: aazhi-ai-backend
-    runtime: python
+    runtime: docker
     plan: free
     rootDir: backend
-    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    dockerfilePath: Dockerfile
     healthCheckPath: /api/health
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.11
       - key: ENVIRONMENT
         value: production
-      - key: REQUIRE_POSTGRES
-        value: "true"
+      - key: LOG_LEVEL
+        value: INFO
       - key: FIREBASE_PROJECT_ID
         value: ai-doc-c5de0
+      - key: STORAGE_PROVIDER
+        value: appwrite
+      - key: APPWRITE_ENDPOINT
+        value: https://sgp.cloud.appwrite.io/v1
+      - key: APPWRITE_PROJECT_ID
+        value: 6b16977a000846f28a3a
+      - key: APPWRITE_BUCKET_ID
+        sync: false
+      - key: APPWRITE_API_KEY
+        sync: false
       - key: GEMINI_MODEL
-        value: gemini-3.5-flash-lite
-      - key: UPLOAD_DIR
-        value: ./uploads
-      - key: CHROMA_DIR
-        value: ./chroma_db
+        value: gemini-flash-lite-latest
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-3.1-flash-lite-preview,gemini-3-flash-preview
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: EMBEDDING_DIMENSION
+        value: "768"
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "20"
+      - key: MAX_CONCURRENT_PROCESSORS
+        value: "1"
       - key: CORS_ORIGINS
-        value: https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.vercel.app,http://localhost:3000
-      - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_URL_UNPOOLED
-        sync: false
+        value: https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.vercel.app,http://localhost:3000,http://localhost:3001
       - key: GOOGLE_API_KEY
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON

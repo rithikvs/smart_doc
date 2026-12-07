@@ -32,7 +32,7 @@ export function UploadDropzone({ isDragging }) {
               Drop PDF or images here.
             </h2>
             <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-              Supports multi-file upload for PDF (up to 25 MB) and JPG, JPEG, PNG, WEBP images (up to 20 MB).
+              Supports multi-file upload for PDF, DOCX, TXT, CSV, and JPG, JPEG, PNG, WEBP images (up to 20 MB).
             </p>
           </motion.div>
         </motion.div>

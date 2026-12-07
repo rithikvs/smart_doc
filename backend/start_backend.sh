@@ -1,4 +1,3 @@
 #!/bin/bash
-echo "Starting Document Chatbot Backend..."
-python -m uvicorn app.main:app --reload --port 8000
-
+echo "Starting Aazhi AI Backend (Firebase + Gemini)..."
+python -m uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --workers 1

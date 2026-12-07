@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FileText, Image as ImageIcon, Pencil, Download, Trash2 } from 'lucide-react';
+import { FileText, Image as ImageIcon, Pencil, Download, Trash2, RotateCw } from 'lucide-react';
 import { Tooltip } from '../ui/Tooltip';
 import { documentService } from '../../services/documentService';
 import { isImageFilename } from '../../utils/formatters';
@@ -50,6 +50,7 @@ export function DocumentList({
   onSelectDocument,
   onRenameDocument,
   onDownloadDocument,
+  onRetryDocument,
   onRequestDeleteDocument,
   onRequestClearAll,
 }) {
@@ -103,9 +104,14 @@ export function DocumentList({
                   ? activeDocument.document_id === doc.document_id
                   : activeDocument?.filename === doc.filename;
               const isImage = doc.document_type === 'image' || isImageFilename(doc.filename);
-              const isProcessing = isProcessingFilename === doc.filename || doc.status === 'Processing';
-              const isFailed = doc.status === 'Failed' || doc.status === 'Missing File';
-              const isUnindexed = doc.status === 'Unindexed' || !doc.document_id;
+              const normalizedStatus = String(doc.status || '').toLowerCase();
+              const isProcessing =
+                isProcessingFilename === doc.filename ||
+                normalizedStatus === 'processing' ||
+                normalizedStatus === 'queued' ||
+                normalizedStatus === 'uploaded';
+              const isFailed = normalizedStatus === 'failed' || normalizedStatus === 'missing file';
+              const isUnindexed = normalizedStatus === 'unindexed' || !doc.document_id;
               const statusClass = isProcessing
                 ? 'processing'
                 : isFailed || isUnindexed
@@ -114,7 +120,7 @@ export function DocumentList({
               const statusLabel = isProcessing
                 ? 'Processing & indexing...'
                 : isFailed
-                  ? doc.processing_error || doc.status
+                  ? doc.error_message || doc.processing_error || doc.status
                   : isUnindexed
                     ? 'Unindexed (re-upload to scope RAG)'
                     : 'Ready for AI Chat';
@@ -189,6 +195,20 @@ export function DocumentList({
                   {!collapsed && !isEditing && (
                     <div className="nav-item-actions">
                       <span className={`status-dot ${statusClass}`} title={statusLabel} aria-label={statusLabel} />
+                      {isFailed && onRetryDocument && (
+                        <button
+                          type="button"
+                          className="nav-item-edit"
+                          aria-label={`Retry ${doc.filename}`}
+                          title="Retry processing"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRetryDocument(doc);
+                          }}
+                        >
+                          <RotateCw size={12} />
+                        </button>
+                      )}
                       {onRenameDocument && (
                         <button
                           type="button"

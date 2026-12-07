@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cloud Firestore is accessed exclusively by the FastAPI backend via
+    // Firebase Admin SDK (which enforces verified ID token ownership,
+    // pagination, MIME/size checks, and per-user query isolation).
+    // Denying all direct client SDK access prevents user ID spoofing,
+    // cross-user reads, quota abuse, and unauthorized chunk/embedding access.
+
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /settings/{settingId} {
+        allow read, write: if false;
+      }
+
+      match /documents/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /chats/{chatId} {
+        allow read, write: if false;
+
+        match /messages/{messageId} {
+          allow read, write: if false;
+        }
+      }
+
+      match /activity/{activityId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /document_chunks/{chunkId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

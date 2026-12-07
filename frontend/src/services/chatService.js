@@ -3,13 +3,14 @@ import api from './api';
 export const chatService = {
   async getHealth() {
     const [rootRes, healthRes] = await Promise.all([
-      api.get('/', { timeout: 5000 }),
-      api.get('/api/health', { timeout: 5000 }),
+      api.get('/', { timeout: 15000 }),
+      api.get('/api/health', { timeout: 15000 }),
     ]);
     return {
       healthy: healthRes.data?.status === 'healthy',
       geminiStatus: rootRes.data?.gemini_status || 'Inactive',
-      database: rootRes.data?.database || 'PostgreSQL',
+      database: rootRes.data?.database || 'Cloud Firestore',
+      storage: rootRes.data?.storage || 'Appwrite Storage',
     };
   },
 

@@ -1,206 +1,275 @@
 import logging
-import re
+import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+import tempfile
+import threading
+import time
+from typing import Any, Dict, Iterator, Optional
+import uuid
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
+from appwrite.client import Client
+from appwrite.exception import AppwriteException
+from appwrite.input_file import InputFile
+from appwrite.services.storage import Storage
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
-def _safe_uid_segment(firebase_uid: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", (firebase_uid or "").strip())
-    if not cleaned:
-        raise ValueError("Authenticated firebase_uid is required.")
-    return cleaned
+class AppwriteStorageError(RuntimeError):
+    """Base error for Appwrite Cloud Storage operations."""
 
 
-class NeonStorageService:
-    """S3-compatible private cloud storage wrapper for Neon Object Storage (SigV4 + path-style)."""
+class StorageQuotaError(AppwriteStorageError):
+    """Raised when Appwrite storage quota or file limit is exceeded."""
+
+
+class StoragePermissionError(AppwriteStorageError):
+    """Raised when Appwrite rejects credentials or lacks bucket permissions."""
+
+
+class StorageNotFoundError(AppwriteStorageError):
+    """Raised when a requested Appwrite file or bucket does not exist."""
+
+
+class StorageConnectionError(AppwriteStorageError):
+    """Raised on Appwrite network timeouts or transient upstream outages."""
+
+
+def _is_transient_appwrite_exception(exc: AppwriteException) -> bool:
+    code = getattr(exc, "code", 0) or 0
+    return code >= 500 or code == 429 or code == 0
+
+
+def _translate_appwrite_exception(exc: AppwriteException, action: str) -> AppwriteStorageError:
+    code = getattr(exc, "code", 0) or 0
+    etype = str(getattr(exc, "type", "") or "").lower()
+    msg = str(exc)
+    if code == 404 or "not_found" in etype:
+        return StorageNotFoundError(f"Stored file not found during {action}.")
+    if code in (401, 403) or "unauthorized" in etype or "scope" in etype:
+        return StoragePermissionError(
+            f"Appwrite storage permission denied during {action}. Verify API key scopes (files.read, files.write, buckets.read)."
+        )
+    if code == 413 or "storage_limit" in etype or "quota" in msg.lower() or "size" in etype:
+        return StorageQuotaError("Appwrite storage quota or maximum file size limit reached.")
+    if _is_transient_appwrite_exception(exc):
+        return StorageConnectionError(f"Appwrite storage service temporarily unavailable during {action}.")
+    return AppwriteStorageError(f"Appwrite storage error during {action}: {msg}")
+
+
+class AppwriteStorageService:
+    """Private Appwrite Storage service strictly invoked server-side after Firebase ownership checks."""
 
     def __init__(self) -> None:
-        self._client = None
+        self._lock = threading.Lock()
+        self._client: Optional[Client] = None
+        self._storage: Optional[Storage] = None
+        self._client_sig: Optional[tuple[str, str, str]] = None
 
     @property
-    def bucket(self) -> str:
-        return settings.NEON_STORAGE_BUCKET
+    def provider_name(self) -> str:
+        return "appwrite"
+
+    @property
+    def bucket_id(self) -> str:
+        return settings.normalized_appwrite_bucket_id
 
     def is_configured(self) -> bool:
         return bool(
-            settings.AWS_ENDPOINT_URL_S3
-            and settings.AWS_ACCESS_KEY_ID
-            and settings.AWS_SECRET_ACCESS_KEY
-            and settings.NEON_STORAGE_BUCKET
+            settings.STORAGE_PROVIDER.lower() == "appwrite"
+            and settings.normalized_appwrite_endpoint
+            and settings.normalized_appwrite_project_id
+            and settings.normalized_appwrite_api_key
+            and settings.normalized_appwrite_bucket_id
         )
 
-    @property
-    def client(self):
-        if self._client is None:
-            if not self.is_configured():
-                raise RuntimeError(
-                    "Neon Object Storage credentials are missing "
-                    "(AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)."
-                )
-            self._client = boto3.client(
-                "s3",
-                endpoint_url=settings.AWS_ENDPOINT_URL_S3,
-                region_name=settings.AWS_REGION,
-                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-                config=Config(
-                    signature_version="s3v4",
-                    s3={"addressing_style": "path"},
-                ),
+    def _get_storage(self) -> Storage:
+        if not self.is_configured():
+            raise AppwriteStorageError(
+                "Appwrite storage is not configured (APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, APPWRITE_API_KEY, APPWRITE_BUCKET_ID)."
             )
-        return self._client
-
-    def build_object_key(
-        self,
-        firebase_uid: str,
-        doc_id: str,
-        document_type: str,
-        extension: str,
-        derived_name: Optional[str] = None,
-    ) -> str:
-        """Build a strict, server-controlled, randomized user-scoped storage key."""
-        uid_seg = _safe_uid_segment(firebase_uid)
-        clean_id = re.sub(r"[^A-Za-z0-9-]", "", doc_id)
-        if not clean_id:
-            raise ValueError("Invalid document ID")
-
-        if derived_name:
-            safe_derived = re.sub(r"[^A-Za-z0-9._-]", "_", Path(derived_name).name)
-            return f"users/{uid_seg}/derived/{clean_id}/{safe_derived}"
-
-        ext = extension.lower().lstrip(".")
-        if document_type == "pdf":
-            return f"users/{uid_seg}/pdfs/{clean_id}.pdf"
-        if document_type == "image":
-            if ext not in ("jpg", "jpeg", "png", "webp"):
-                raise ValueError(f"Unsupported image extension: {ext}")
-            return f"users/{uid_seg}/images/{clean_id}.{ext}"
-        raise ValueError(f"Unsupported document_type: {document_type}")
-
-    def ensure_cors_policy(self, allowed_origins: Optional[List[str]] = None) -> None:
-        """Restrict bucket CORS to trusted frontend origins only (no wildcard)."""
-        base_origins = allowed_origins or settings.cors_origins
-        if not settings.IS_PRODUCTION:
-            extra_dev = [
-                "http://localhost:3000",
-                "http://localhost:3001",
-                "http://127.0.0.1:3000",
-                "http://127.0.0.1:3001",
-            ]
-            base_origins = list(dict.fromkeys([*base_origins, *extra_dev]))
-        origins = [
-            o.strip().rstrip("/")
-            for o in base_origins
-            if o and o != "*"
-        ]
-        if not origins:
-            return
-        self.client.put_bucket_cors(
-            Bucket=self.bucket,
-            CORSConfiguration={
-                "CORSRules": [
-                    {
-                        "AllowedOrigins": origins,
-                        "AllowedMethods": ["GET", "PUT", "HEAD"],
-                        "AllowedHeaders": ["*"],
-                        "ExposeHeaders": ["ETag", "Content-Length", "Content-Type"],
-                        "MaxAgeSeconds": 3600,
-                    }
-                ]
-            },
+        sig = (
+            settings.normalized_appwrite_endpoint,
+            settings.normalized_appwrite_project_id,
+            settings.normalized_appwrite_api_key,
         )
+        with self._lock:
+            if self._storage is None or self._client_sig != sig:
+                client = Client()
+                client.set_endpoint(sig[0])
+                client.set_project(sig[1])
+                client.set_key(sig[2])
+                self._client = client
+                self._storage = Storage(client)
+                self._client_sig = sig
+            return self._storage
 
-    def generate_presigned_upload(
-        self,
-        object_key: str,
-        content_type: str,
-        expires_in: Optional[int] = None,
-    ) -> str:
-        ttl = expires_in or settings.PRESIGNED_URL_TTL_SECONDS
-        return self.client.generate_presigned_url(
-            "put_object",
-            Params={
-                "Bucket": self.bucket,
-                "Key": object_key,
-                "ContentType": content_type,
-            },
-            ExpiresIn=ttl,
-        )
+    @staticmethod
+    def new_file_id() -> str:
+        """Generate a globally unique Appwrite-compliant file ID (<= 36 chars, alphanumeric)."""
+        return f"doc_{uuid.uuid4().hex[:28]}"
 
-    def generate_presigned_download(
-        self,
-        object_key: str,
-        filename: str,
-        content_type: Optional[str] = None,
-        download: bool = False,
-        expires_in: Optional[int] = None,
-    ) -> str:
-        ttl = expires_in or settings.PRESIGNED_URL_TTL_SECONDS
-        ascii_name = filename.encode("ascii", "ignore").decode("ascii").replace('"', "_") or "document"
-        utf8_name = quote(filename, safe="")
-        disp_type = "attachment" if download else "inline"
-        params: Dict[str, Any] = {
-            "Bucket": self.bucket,
-            "Key": object_key,
-            "ResponseContentDisposition": f'{disp_type}; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}',
-        }
-        if content_type:
-            params["ResponseContentType"] = content_type
-        return self.client.generate_presigned_url("get_object", Params=params, ExpiresIn=ttl)
-
-    def head_object(self, object_key: str) -> Optional[Dict[str, Any]]:
+    def check_bucket_health(self) -> Dict[str, Any]:
+        """Verify live Appwrite project + private bucket connectivity for readiness probes."""
+        storage = self._get_storage()
         try:
-            return self.client.head_object(Bucket=self.bucket, Key=object_key)
-        except ClientError as exc:
-            code = str(exc.response.get("Error", {}).get("Code", ""))
-            if code in ("404", "NoSuchKey", "NotFound"):
+            bucket = storage.get_bucket(self.bucket_id)
+            enabled = bool(getattr(bucket, "enabled", True))
+            perms = list(getattr(bucket, "permissions", []) or [])
+            has_public_perm = any("any" in str(p).lower() or "guests" in str(p).lower() for p in perms)
+            return {
+                "reachable": True,
+                "bucket_id": self.bucket_id,
+                "enabled": enabled,
+                "private": not has_public_perm,
+                "max_file_size": getattr(bucket, "maximumfilesize", None),
+            }
+        except AppwriteException as exc:
+            raise _translate_appwrite_exception(exc, "bucket health check") from exc
+        except Exception as exc:
+            raise StorageConnectionError(f"Failed to reach Appwrite Storage: {exc}") from exc
+
+    def upload_from_path(
+        self,
+        local_path: Path,
+        storage_filename: str,
+        mime_type: Optional[str] = None,
+        file_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Upload a local temporary file privately to Appwrite Storage with bounded retries."""
+        storage = self._get_storage()
+        target_id = file_id or self.new_file_id()
+        last_exc: Optional[Exception] = None
+
+        for attempt in range(3):
+            try:
+                input_file = InputFile.from_path(str(local_path))
+                if storage_filename:
+                    input_file.filename = storage_filename
+                if mime_type:
+                    input_file.mime_type = mime_type
+
+                # Pass permissions=None so bucket-level private permissions apply (no public access)
+                created = storage.create_file(
+                    bucket_id=self.bucket_id,
+                    file_id=target_id,
+                    file=input_file,
+                    permissions=None,
+                )
+                return {
+                    "appwrite_file_id": getattr(created, "id", target_id),
+                    "appwrite_bucket_id": getattr(created, "bucketid", self.bucket_id) or self.bucket_id,
+                    "size_original": getattr(created, "sizeoriginal", None),
+                    "mime_type": getattr(created, "mimetype", mime_type),
+                }
+            except AppwriteException as exc:
+                last_exc = exc
+                if not _is_transient_appwrite_exception(exc) or attempt == 2:
+                    raise _translate_appwrite_exception(exc, "upload") from exc
+                time.sleep(0.5 * (2**attempt))
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 2:
+                    raise StorageConnectionError(f"Appwrite upload connection error: {exc}") from exc
+                time.sleep(0.5 * (2**attempt))
+
+        raise StorageConnectionError(f"Appwrite upload failed: {last_exc}")
+
+    def file_exists(self, file_id: str) -> bool:
+        if not file_id:
+            return False
+        storage = self._get_storage()
+        try:
+            storage.get_file(self.bucket_id, file_id)
+            return True
+        except AppwriteException as exc:
+            if (getattr(exc, "code", 0) or 0) == 404:
+                return False
+            raise _translate_appwrite_exception(exc, "existence check") from exc
+        except Exception as exc:
+            raise StorageConnectionError(f"Appwrite file check error: {exc}") from exc
+
+    def get_file_metadata(self, file_id: str) -> Optional[Dict[str, Any]]:
+        storage = self._get_storage()
+        try:
+            f = storage.get_file(self.bucket_id, file_id)
+            return {
+                "id": getattr(f, "id", file_id),
+                "bucket_id": getattr(f, "bucketid", self.bucket_id),
+                "name": getattr(f, "name", None),
+                "mime_type": getattr(f, "mimetype", None),
+                "size_original": getattr(f, "sizeoriginal", None),
+            }
+        except AppwriteException as exc:
+            if (getattr(exc, "code", 0) or 0) == 404:
                 return None
+            raise _translate_appwrite_exception(exc, "metadata fetch") from exc
+
+    def download_bytes(self, file_id: str) -> bytes:
+        storage = self._get_storage()
+        last_exc: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                data = storage.get_file_download(self.bucket_id, file_id)
+                if not isinstance(data, (bytes, bytearray)):
+                    return bytes(data)
+                return bytes(data)
+            except AppwriteException as exc:
+                last_exc = exc
+                if not _is_transient_appwrite_exception(exc) or attempt == 2:
+                    raise _translate_appwrite_exception(exc, "download") from exc
+                time.sleep(0.4 * (2**attempt))
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 2:
+                    raise StorageConnectionError(f"Appwrite download failed: {exc}") from exc
+                time.sleep(0.4 * (2**attempt))
+        raise StorageConnectionError(f"Appwrite download failed: {last_exc}")
+
+    def download_to_temp_file(self, file_id: str, suffix: str = "") -> Path:
+        """Download file bytes to a temporary file on disk (caller must unlink in finally)."""
+        data = self.download_bytes(file_id)
+        fd, tmp_name = tempfile.mkstemp(prefix="aazhi_appwrite_", suffix=suffix or "")
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            tmp_path.write_bytes(data)
+            return tmp_path
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
             raise
 
-    def get_object_bytes(self, object_key: str) -> bytes:
-        resp = self.client.get_object(Bucket=self.bucket, Key=object_key)
-        return resp["Body"].read()
+    def iter_download_chunks(self, file_id: str, chunk_size: int = 262144) -> Iterator[bytes]:
+        data = self.download_bytes(file_id)
+        mv = memoryview(data)
+        for offset in range(0, len(mv), chunk_size):
+            yield bytes(mv[offset : offset + chunk_size])
 
-    def put_object_bytes(self, object_key: str, data: bytes, content_type: str) -> None:
-        self.client.put_object(
-            Bucket=self.bucket,
-            Key=object_key,
-            Body=data,
-            ContentType=content_type,
-        )
-
-    def delete_object(self, object_key: str) -> None:
-        if not object_key:
+    def delete_file(self, file_id: str) -> None:
+        if not file_id:
             return
-        try:
-            self.client.delete_object(Bucket=self.bucket, Key=object_key)
-        except Exception as exc:
-            logger.warning("Object delete warning for key=%s: %s", object_key, exc)
-
-    def delete_prefix(self, prefix: str) -> None:
-        if not prefix:
-            return
-        try:
-            paginator = self.client.get_paginator("list_objects_v2")
-            for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
-                objs = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
-                if objs:
-                    self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": objs})
-        except Exception as exc:
-            logger.warning("Prefix delete warning for prefix=%s: %s", prefix, exc)
-
-
-storage_service = NeonStorageService()
+        storage = self._get_storage()
+        for attempt in range(3):
+            try:
+                storage.delete_file(self.bucket_id, file_id)
+                return
+            except AppwriteException as exc:
+                if (getattr(exc, "code", 0) or 0) == 404:
+                    return
+                if not _is_transient_appwrite_exception(exc) or attempt == 2:
+                    raise _translate_appwrite_exception(exc, "delete") from exc
+                time.sleep(0.4 * (2**attempt))
+            except Exception as exc:
+                if attempt == 2:
+                    raise StorageConnectionError(f"Appwrite delete failed: {exc}") from exc
+                time.sleep(0.4 * (2**attempt))
 
 
-def get_storage_service() -> NeonStorageService:
+storage_service = AppwriteStorageService()
+
+
+def get_storage_service() -> AppwriteStorageService:
     return storage_service

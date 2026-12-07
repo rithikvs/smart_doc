@@ -13,6 +13,7 @@ import {
   User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { API_CONFIG_ERROR, IS_API_URL_CONFIGURED } from '../services/api';
 import { useTheme } from '../hooks/useTheme';
 import { AazhiLogo } from '../assets/AazhiLogo';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
@@ -220,6 +221,13 @@ export function LoginPage({ initialMode = 'login' }) {
             {headingText}
           </h1>
           <p className="login-subtitle">{subtitleText}</p>
+
+          {!IS_API_URL_CONFIGURED && (
+            <div className="login-error-banner" role="alert">
+              <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>{API_CONFIG_ERROR}</span>
+            </div>
+          )}
 
           {!isFirebaseConfigured && (
             <div className="login-error-banner" role="alert">

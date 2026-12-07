@@ -1,10 +1,55 @@
 import axios from 'axios';
 import { auth } from '../config/firebase';
 
-export const API_BASE_URL =
-  process.env.REACT_APP_API_URL !== undefined
-    ? process.env.REACT_APP_API_URL.replace(/\/+$/, '')
-    : 'http://localhost:8000';
+const rawEnvApiUrl = (process.env.REACT_APP_API_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
+function resolveApiConfig() {
+  if (process.env.NODE_ENV === 'production') {
+    const isLoopback =
+      rawEnvApiUrl.includes('://localhost') || rawEnvApiUrl.includes('://127.0.0.1');
+    if (!rawEnvApiUrl || isLoopback) {
+      return {
+        baseUrl: '',
+        configured: false,
+        error:
+          'Production backend URL (REACT_APP_API_URL) is not configured. Set REACT_APP_API_URL to your public HTTPS Render backend URL in Vercel and redeploy.',
+      };
+    }
+    return { baseUrl: rawEnvApiUrl, configured: true, error: '' };
+  }
+
+  const isBrowserLanHttp =
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'http:' &&
+    Boolean(window.location.hostname) &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
+
+  const pointsToLoopback =
+    rawEnvApiUrl.includes('://localhost') || rawEnvApiUrl.includes('://127.0.0.1');
+
+  if (isBrowserLanHttp && (!rawEnvApiUrl || pointsToLoopback)) {
+    return {
+      baseUrl: `http://${window.location.hostname}:8000`,
+      configured: true,
+      error: '',
+    };
+  }
+
+  return {
+    baseUrl: rawEnvApiUrl || 'http://localhost:8000',
+    configured: true,
+    error: '',
+  };
+}
+
+const resolved = resolveApiConfig();
+
+export const API_BASE_URL = resolved.baseUrl;
+export const IS_API_URL_CONFIGURED = resolved.configured;
+export const API_CONFIG_ERROR = resolved.error;
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -19,6 +64,9 @@ export function registerUnauthorizedHandler(handler) {
 
 api.interceptors.request.use(
   async (config) => {
+    if (!IS_API_URL_CONFIGURED) {
+      return Promise.reject(new Error(API_CONFIG_ERROR));
+    }
     if (auth?.currentUser) {
       try {
         const token = await auth.currentUser.getIdToken();

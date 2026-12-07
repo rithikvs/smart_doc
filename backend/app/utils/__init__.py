@@ -1,15 +1,23 @@
 from app.utils.file_utils import (
-    get_user_upload_dir,
+    detect_media_type,
     is_allowed_file,
-    resolve_user_upload_path,
+    is_csv_file,
+    is_docx_file,
+    is_image_file,
+    is_pdf_file,
+    is_txt_file,
+    max_size_for_filename,
     sanitize_filename,
-    sanitize_user_segment,
 )
 
 __all__ = [
     "sanitize_filename",
-    "sanitize_user_segment",
     "is_allowed_file",
-    "get_user_upload_dir",
-    "resolve_user_upload_path",
+    "is_pdf_file",
+    "is_image_file",
+    "is_docx_file",
+    "is_txt_file",
+    "is_csv_file",
+    "detect_media_type",
+    "max_size_for_filename",
 ]

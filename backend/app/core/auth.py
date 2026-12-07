@@ -1,120 +1,45 @@
-from datetime import datetime, timezone
-import json
+from dataclasses import dataclass
+from datetime import datetime
 import logging
-from pathlib import Path
+import os
 from typing import Any, Dict, Optional, Tuple
 
-import firebase_admin
-from firebase_admin import auth as firebase_auth, credentials
+from firebase_admin import auth as firebase_auth
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
-from app.core.config import BACKEND_DIR, settings
-from app.db.database import get_db
-from app.models.db_models import User
+from app.core.config import settings
+from app.core.firebase import (
+    has_admin_credentials,
+    init_firebase,
+    is_auth_configured,
+    is_firestore_configured,
+)
+from app.repositories.firestore_repo import firestore_repo
 
 logger = logging.getLogger(__name__)
 _bearer_scheme = HTTPBearer(auto_error=False)
-_firebase_init_error: Optional[str] = None
-_has_service_account_cred: bool = False
 _google_request = google_requests.Request()
 
 
-def _normalize_service_account(info: Dict[str, Any]) -> Dict[str, Any]:
-    normalized = dict(info)
-    if isinstance(normalized.get("private_key"), str):
-        normalized["private_key"] = normalized["private_key"].replace("\\n", "\n")
-    return normalized
+@dataclass
+class AuthenticatedUser:
+    """Authenticated Firebase user backed by Cloud Firestore."""
 
-
-def init_firebase() -> bool:
-    """Initialize Firebase Admin SDK once using environment configuration."""
-    global _firebase_init_error, _has_service_account_cred
-
-    if firebase_admin._apps:
-        return True
-
-    try:
-        if settings.FIREBASE_SERVICE_ACCOUNT_JSON:
-            raw_json = settings.FIREBASE_SERVICE_ACCOUNT_JSON.strip()
-            if (raw_json.startswith("'") and raw_json.endswith("'")) or (
-                raw_json.startswith('"') and raw_json.endswith('"')
-            ):
-                raw_json = raw_json[1:-1]
-            sa_info = _normalize_service_account(json.loads(raw_json))
-            cred = credentials.Certificate(sa_info)
-            project_id = sa_info.get("project_id") or settings.FIREBASE_PROJECT_ID
-            firebase_admin.initialize_app(
-                cred,
-                {"projectId": project_id} if project_id else None,
-            )
-            _has_service_account_cred = True
-            _firebase_init_error = None
-            logger.info("Firebase Admin initialized from FIREBASE_SERVICE_ACCOUNT_JSON.")
-            return True
-
-        if settings.FIREBASE_CREDENTIALS_PATH:
-            cred_path = Path(settings.FIREBASE_CREDENTIALS_PATH)
-            if not cred_path.is_absolute():
-                cred_path = BACKEND_DIR / cred_path
-            if not cred_path.exists():
-                raise FileNotFoundError(f"Firebase credentials file not found: {cred_path}")
-            cred = credentials.Certificate(str(cred_path))
-            firebase_admin.initialize_app(cred)
-            _has_service_account_cred = True
-            _firebase_init_error = None
-            logger.info("Firebase Admin initialized from FIREBASE_CREDENTIALS_PATH.")
-            return True
-
-        if settings.FIREBASE_PROJECT_ID and settings.FIREBASE_CLIENT_EMAIL and settings.FIREBASE_PRIVATE_KEY:
-            sa_info = {
-                "type": "service_account",
-                "project_id": settings.FIREBASE_PROJECT_ID,
-                "client_email": settings.FIREBASE_CLIENT_EMAIL,
-                "private_key": settings.FIREBASE_PRIVATE_KEY.replace("\\n", "\n"),
-                "token_uri": "https://oauth2.googleapis.com/token",
-            }
-            cred = credentials.Certificate(sa_info)
-            firebase_admin.initialize_app(cred, {"projectId": settings.FIREBASE_PROJECT_ID})
-            _has_service_account_cred = True
-            _firebase_init_error = None
-            logger.info("Firebase Admin initialized from split FIREBASE_* environment variables.")
-            return True
-
-        if settings.FIREBASE_PROJECT_ID:
-            firebase_admin.initialize_app(options={"projectId": settings.FIREBASE_PROJECT_ID})
-            _has_service_account_cred = False
-            _firebase_init_error = None
-            logger.info(
-                "Firebase initialized with projectId (%s); verifying ID tokens via Google public certificates.",
-                settings.FIREBASE_PROJECT_ID,
-            )
-            return True
-
-        _firebase_init_error = (
-            "Firebase Admin credentials are not configured on the backend "
-            "(set FIREBASE_SERVICE_ACCOUNT_JSON, FIREBASE_CREDENTIALS_PATH, or FIREBASE_PROJECT_ID)."
-        )
-        logger.warning(_firebase_init_error)
-        return False
-    except Exception as exc:
-        _firebase_init_error = f"Firebase Admin initialization failed: {exc}"
-        logger.exception(_firebase_init_error)
-        return False
+    id: str
+    firebase_uid: str
+    email: str
+    display_name: Optional[str] = None
+    photo_url: Optional[str] = None
+    email_verified: bool = False
+    sign_in_provider: Optional[str] = None
+    created_at: Optional[datetime] = None
 
 
 def is_firebase_configured() -> bool:
-    if firebase_admin._apps:
-        return True
-    return any([
-        settings.FIREBASE_SERVICE_ACCOUNT_JSON,
-        settings.FIREBASE_CREDENTIALS_PATH,
-        settings.FIREBASE_PROJECT_ID,
-    ])
+    return is_auth_configured()
 
 
 def verify_firebase_token(id_token: str) -> Dict[str, Any]:
@@ -122,12 +47,16 @@ def verify_firebase_token(id_token: str) -> Dict[str, Any]:
     if not init_firebase():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=_firebase_init_error or "Authentication service is not configured.",
+            detail="Authentication service is not configured.",
         )
 
-    if _has_service_account_cred:
+    using_auth_emulator = bool(settings.FIREBASE_AUTH_EMULATOR_HOST or os.getenv("FIREBASE_AUTH_EMULATOR_HOST"))
+    if has_admin_credentials() or using_auth_emulator:
         try:
-            decoded = firebase_auth.verify_id_token(id_token, check_revoked=True)
+            decoded = firebase_auth.verify_id_token(
+                id_token,
+                check_revoked=not using_auth_emulator,
+            )
             if not decoded or not decoded.get("uid"):
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
@@ -161,7 +90,7 @@ def verify_firebase_token(id_token: str) -> Dict[str, Any]:
         except HTTPException:
             raise
         except Exception as exc:
-            logger.warning("Firebase Admin token verification failed: %s", exc)
+            logger.warning("Firebase Admin token verification failed: %s", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Could not validate authentication credentials.",
@@ -187,21 +116,21 @@ def verify_firebase_token(id_token: str) -> Dict[str, Any]:
     except HTTPException:
         raise
     except ValueError as exc:
-        msg = str(exc)
-        if "expired" in msg.lower():
+        msg = str(exc).lower()
+        if "expired" in msg:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Authentication token has expired. Please sign in again.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        logger.warning("Firebase token validation error: %s", msg)
+        logger.warning("Firebase token validation error.")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     except Exception as exc:
-        logger.warning("Firebase certificate verification failed: %s", exc)
+        logger.warning("Firebase certificate verification failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate authentication credentials.",
@@ -209,54 +138,52 @@ def verify_firebase_token(id_token: str) -> Dict[str, Any]:
         )
 
 
-def _sync_user_record(db: Session, decoded_token: Dict[str, Any]) -> User:
-    """Fetch or create the PostgreSQL User row using verified Firebase token claims."""
-    firebase_uid = decoded_token["uid"]
-    email = decoded_token.get("email") or f"{firebase_uid}@firebase.local"
+def _sync_user_profile(decoded_token: Dict[str, Any]) -> AuthenticatedUser:
+    """Sync the authenticated Firebase user profile in Cloud Firestore."""
+    uid = decoded_token["uid"]
+    email = decoded_token.get("email") or f"{uid}@firebase.local"
     display_name = decoded_token.get("name") or email.split("@")[0]
     photo_url = decoded_token.get("picture")
-    now = datetime.now(timezone.utc)
+    email_verified = bool(decoded_token.get("email_verified", False))
+    sign_in_provider = (decoded_token.get("firebase") or {}).get("sign_in_provider")
 
-    user = db.query(User).filter(User.firebase_uid == firebase_uid).first()
-    if user:
-        if user.email != email:
-            user.email = email
-        if display_name and user.display_name != display_name:
-            user.display_name = display_name
-        if photo_url != user.photo_url and photo_url is not None:
-            user.photo_url = photo_url
-        user.last_login_at = now
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-        return user
+    if not is_firestore_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Cloud Firestore is not configured on the backend.",
+        )
 
-    user = User(
-        firebase_uid=firebase_uid,
-        email=email,
-        display_name=display_name,
-        photo_url=photo_url,
-        created_at=now,
-        updated_at=now,
-        last_login_at=now,
-    )
     try:
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-        return user
-    except IntegrityError:
-        db.rollback()
-        existing = db.query(User).filter(User.firebase_uid == firebase_uid).first()
-        if existing:
-            return existing
-        raise
+        profile = firestore_repo.upsert_user_from_claims(
+            uid=uid,
+            email=email,
+            display_name=display_name,
+            photo_url=photo_url,
+            email_verified=email_verified,
+            sign_in_provider=sign_in_provider,
+        )
+    except Exception as exc:
+        logger.exception("Firestore user sync failed for uid=%s: %s", uid, type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to reach user profile database. Please retry shortly.",
+        )
+
+    return AuthenticatedUser(
+        id=uid,
+        firebase_uid=uid,
+        email=profile.get("email") or email,
+        display_name=profile.get("display_name") or display_name,
+        photo_url=profile.get("photo_url"),
+        email_verified=email_verified,
+        sign_in_provider=sign_in_provider,
+        created_at=profile.get("created_at"),
+    )
 
 
 def _authenticate_request(
     credentials: Optional[HTTPAuthorizationCredentials],
-    db: Session,
-) -> Tuple[User, Dict[str, Any]]:
+) -> Tuple[AuthenticatedUser, Dict[str, Any]]:
     if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -265,24 +192,22 @@ def _authenticate_request(
         )
 
     decoded = verify_firebase_token(credentials.credentials.strip())
-    user = _sync_user_record(db, decoded)
+    user = _sync_user_profile(decoded)
     return user, decoded
 
 
 def get_current_user_with_claims(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
-    db: Session = Depends(get_db),
-) -> Tuple[User, Dict[str, Any]]:
-    """Verify Firebase token and sync user record (used for /api/auth/me profile sync)."""
-    return _authenticate_request(credentials, db)
+) -> Tuple[AuthenticatedUser, Dict[str, Any]]:
+    """Verify Firebase token and sync user profile in Firestore (used for /api/auth/me)."""
+    return _authenticate_request(credentials)
 
 
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
+) -> AuthenticatedUser:
     """FastAPI dependency enforcing valid Firebase authentication AND verified email."""
-    user, decoded = _authenticate_request(credentials, db)
+    user, decoded = _authenticate_request(credentials)
     if not bool(decoded.get("email_verified", False)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
