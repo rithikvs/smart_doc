@@ -3,8 +3,8 @@ import api from './api';
 export const chatService = {
   async getHealth() {
     const [rootRes, healthRes] = await Promise.all([
-      api.get('/', { timeout: 15000 }),
-      api.get('/api/health', { timeout: 15000 }),
+      api.get('/', { timeout: 60000 }),
+      api.get('/api/health', { timeout: 60000 }),
     ]);
     return {
       healthy: healthRes.data?.status === 'healthy',
@@ -15,21 +15,21 @@ export const chatService = {
   },
 
   async listConversations() {
-    const response = await api.get('/api/chat/conversations', { timeout: 15000 });
+    const response = await api.get('/api/chat/conversations', { timeout: 60000 });
     return response.data?.conversations || [];
   },
 
   async createConversation({ title = 'New Conversation', documentId = null } = {}) {
     const payload = { title };
     if (documentId) payload.document_id = documentId;
-    const response = await api.post('/api/chat/conversations', payload, { timeout: 15000 });
+    const response = await api.post('/api/chat/conversations', payload, { timeout: 45000 });
     return response.data;
   },
 
   async getConversation(conversationId) {
     const response = await api.get(
       `/api/chat/conversation/${encodeURIComponent(conversationId)}`,
-      { timeout: 15000 }
+      { timeout: 45000 }
     );
     return response.data;
   },
@@ -38,7 +38,7 @@ export const chatService = {
     const response = await api.patch(
       `/api/chat/conversation/${encodeURIComponent(conversationId)}`,
       { title },
-      { timeout: 15000 }
+      { timeout: 45000 }
     );
     return response.data;
   },
@@ -46,7 +46,7 @@ export const chatService = {
   async deleteConversation(conversationId) {
     const response = await api.delete(
       `/api/chat/conversation/${encodeURIComponent(conversationId)}`,
-      { timeout: 15000 }
+      { timeout: 45000 }
     );
     return response.data;
   },
@@ -77,7 +77,7 @@ export const chatService = {
     const response = await api.patch(
       `/api/chat/messages/${encodeURIComponent(messageId)}/feedback`,
       { feedback },
-      { timeout: 10000 }
+      { timeout: 30000 }
     );
     return response.data;
   },
@@ -85,7 +85,7 @@ export const chatService = {
   async deleteMessage(messageId) {
     const response = await api.delete(
       `/api/chat/messages/${encodeURIComponent(messageId)}`,
-      { timeout: 10000 }
+      { timeout: 30000 }
     );
     return response.data;
   },

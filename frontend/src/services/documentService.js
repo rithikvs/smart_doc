@@ -2,12 +2,12 @@ import api, { API_BASE_URL } from './api';
 
 export const documentService = {
   async listDocuments() {
-    const response = await api.get('/api/documents/list', { timeout: 15000 });
+    const response = await api.get('/api/documents/list', { timeout: 60000 });
     return response.data?.documents || [];
   },
 
   async getDocumentStatus(documentId) {
-    const response = await api.get(`/api/documents/${encodeURIComponent(documentId)}`, { timeout: 15000 });
+    const response = await api.get(`/api/documents/${encodeURIComponent(documentId)}`, { timeout: 45000 });
     return response.data;
   },
 
@@ -24,7 +24,7 @@ export const documentService = {
   },
 
   async retryProcessing(documentId) {
-    const response = await api.post(`/api/documents/${encodeURIComponent(documentId)}/retry`, {}, { timeout: 20000 });
+    const response = await api.post(`/api/documents/${encodeURIComponent(documentId)}/retry`, {}, { timeout: 45000 });
     return response.data;
   },
 

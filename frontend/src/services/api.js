@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { auth } from '../config/firebase';
 
+const DEFAULT_PRODUCTION_API_URL = 'https://smart-doc-3-0uoa.onrender.com';
+
 const rawEnvApiUrl = (process.env.REACT_APP_API_URL || '')
   .trim()
   .replace(/\/+$/, '');
@@ -9,15 +11,19 @@ function resolveApiConfig() {
   if (process.env.NODE_ENV === 'production') {
     const isLoopback =
       rawEnvApiUrl.includes('://localhost') || rawEnvApiUrl.includes('://127.0.0.1');
-    if (!rawEnvApiUrl || isLoopback) {
+    if (isLoopback) {
       return {
         baseUrl: '',
         configured: false,
         error:
-          'Production backend URL (REACT_APP_API_URL) is not configured. Set REACT_APP_API_URL to your public HTTPS Render backend URL in Vercel and redeploy.',
+          'Production backend URL (REACT_APP_API_URL) cannot point to localhost or 127.0.0.1. Set REACT_APP_API_URL to your public HTTPS Render backend URL in Vercel and redeploy.',
       };
     }
-    return { baseUrl: rawEnvApiUrl, configured: true, error: '' };
+    return {
+      baseUrl: rawEnvApiUrl || DEFAULT_PRODUCTION_API_URL,
+      configured: true,
+      error: '',
+    };
   }
 
   const isBrowserLanHttp =

@@ -1,4 +1,5 @@
 # Render Blueprint for Aazhi AI FastAPI Backend (Docker Runtime)
+# Service URL: https://smart-doc-3-0uoa.onrender.com
 # Architecture: Firebase Authentication + Cloud Firestore (Native Vector Search)
 #             + Appwrite Private Cloud Storage + Google Gemini AI & Embeddings
 # Frontend remains hosted separately on Vercel.

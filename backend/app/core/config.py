@@ -150,13 +150,15 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> List[str]:
         raw = (_strip_wrapping_quotes(self.CORS_ORIGINS) or "").strip()
-        if not raw:
-            return []
         origins: List[str] = []
-        for item in raw.split(","):
-            cleaned = item.strip().rstrip("/")
-            if cleaned and cleaned != "*":
-                origins.append(cleaned)
+        if raw:
+            for item in raw.split(","):
+                cleaned = item.strip().rstrip("/")
+                if cleaned and cleaned != "*":
+                    origins.append(cleaned)
+        render_url = (_strip_wrapping_quotes(os.getenv("RENDER_EXTERNAL_URL")) or "").strip().rstrip("/")
+        if render_url and render_url not in origins:
+            origins.append(render_url)
         return origins
 
     @property

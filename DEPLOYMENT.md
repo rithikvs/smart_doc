@@ -62,8 +62,8 @@ CORS_ORIGINS=https://smart-doc-hl9y.vercel.app,https://smart-doc-sigma-lake.verc
 Remove obsolete variables (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `REQUIRE_POSTGRES`, `FIREBASE_STORAGE_BUCKET`, `AWS_*`, `NEON_*`, `CHROMA_DIR`).
 
 Verify after deploy:
-- `https://<your-render-service>.onrender.com/api/health` -> HTTP `200`, `"status": "healthy"`
-- `https://<your-render-service>.onrender.com/api/health/ready` -> HTTP `200`, `"status": "ready"`
+- `https://smart-doc-3-0uoa.onrender.com/api/health` -> HTTP `200`, `"status": "healthy"`
+- `https://smart-doc-3-0uoa.onrender.com/api/health/ready` -> HTTP `200`, `"status": "ready"`
 
 ---
 
@@ -72,7 +72,7 @@ Verify after deploy:
 1. Root Directory: `frontend`, Framework: `Create React App`, Build: `npm run build`, Output: `build`.
 2. Environment Variables:
    ```env
-   REACT_APP_API_URL=https://<your-render-service>.onrender.com
+   REACT_APP_API_URL=https://smart-doc-3-0uoa.onrender.com
    REACT_APP_FIREBASE_API_KEY=<Firebase web API key>
    REACT_APP_FIREBASE_AUTH_DOMAIN=ai-doc-c5de0.firebaseapp.com
    REACT_APP_FIREBASE_PROJECT_ID=ai-doc-c5de0

@@ -8,7 +8,7 @@ RUN npm ci
 
 COPY . .
 
-ARG REACT_APP_API_URL=
+ARG REACT_APP_API_URL=https://smart-doc-3-0uoa.onrender.com
 ENV REACT_APP_API_URL=$REACT_APP_API_URL
 
 RUN npm run build

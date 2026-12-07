@@ -5,6 +5,7 @@
 .env.*
 !.env.example
 !**/.env.example
+!/frontend/.env.production
 
 # Python Virtual Environments & Bytecode
 venv/
